@@ -119,7 +119,9 @@ fun TimetableScreen(
     onShowSunday: (Boolean) -> Unit,
     onShowOtherWeek: (Boolean) -> Unit,
     onSetSectionTimes: (List<SectionTime>) -> Unit,
-    onFontScaleChange: (Float) -> Unit
+    onFontScaleChange: (Float) -> Unit,
+    onReminderChange: (Boolean) -> Unit,
+    onTestNotification: () -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -152,6 +154,8 @@ fun TimetableScreen(
                 onSetSemesterStart = onSetSemesterStart,
                 onSetSectionTimes = onSetSectionTimes,
                 onFontScaleChange = onFontScaleChange,
+                onReminderChange = onReminderChange,
+                onTestNotification = onTestNotification,
                 onClearCache = onClearCache,
                 onCheckUpdate = onCheckUpdate,
                 onLogout = onLogout

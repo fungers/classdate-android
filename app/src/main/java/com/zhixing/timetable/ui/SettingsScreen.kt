@@ -55,11 +55,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhixing.timetable.BuildConfig
+import com.zhixing.timetable.notification.ClassReminder
 import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.SectionTimes
 import com.zhixing.timetable.util.WeekUtils
@@ -86,11 +88,16 @@ fun SettingsScreen(
     onSetSemesterStart: (LocalDate) -> Unit,
     onSetSectionTimes: (List<SectionTime>) -> Unit,
     onFontScaleChange: (Float) -> Unit,
+    onReminderChange: (Boolean) -> Unit,
+    onTestNotification: () -> Unit,
     onClearCache: () -> Unit,
     onCheckUpdate: () -> Unit,
     onLogout: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    // 每次都现查，用户从系统设置返回后能立刻看到新状态
+    val capsuleStatus = ClassReminder.liveUpdateStatus(context)
     var showDatePicker by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -200,6 +207,33 @@ fun SettingsScreen(
                                 "第 1 节 ${SectionTimes.rangeLabel(first)}，共 ${state.sectionTimes.size} 节"
                             } ?: "点这里逐节修改上下课时间",
                             onClick = { showSectionTimes = true },
+                            showDivider = false
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+
+                    SectionLabel("上课提醒")
+                    SettingsCard {
+                        SwitchRow(
+                            title = "上课前提醒",
+                            subtitle = if (state.reminderEnabled) {
+                                "上课前 20 分钟弹胶囊通知，Android 16 上显示在状态栏（ColorOS 叫流体云）"
+                            } else {
+                                "关掉后不再提醒，课表照常看"
+                            },
+                            checked = state.reminderEnabled,
+                            onCheckedChange = onReminderChange
+                        )
+                        NavRow(
+                            title = "胶囊通知",
+                            subtitle = capsuleStatus.text,
+                            onClick = { ClassReminder.openPromoteSettings(context) },
+                            showDivider = true
+                        )
+                        NavRow(
+                            title = "测试通知",
+                            subtitle = "马上弹一条，检查通知权限和胶囊样式",
+                            onClick = onTestNotification,
                             showDivider = false
                         )
                     }

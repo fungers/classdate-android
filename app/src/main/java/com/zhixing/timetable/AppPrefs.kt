@@ -96,6 +96,16 @@ class AppPrefs(context: Context) {
         get() = sp.getString(KEY_UPDATE_PROMPT_DATE, null)
         set(value) = sp.edit().putString(KEY_UPDATE_PROMPT_DATE, value).apply()
 
+    /** 上课前 20 分钟的胶囊提醒，默认开着 */
+    var reminderEnabled: Boolean
+        get() = sp.getBoolean(KEY_REMINDER_ENABLED, true)
+        set(value) = sp.edit().putBoolean(KEY_REMINDER_ENABLED, value).apply()
+
+    /** 已经排了闹钟的 requestCode 列表（逗号分隔），重排前先按它取消 */
+    var pendingAlarmCodes: String
+        get() = sp.getString(KEY_PENDING_ALARM_CODES, "") ?: ""
+        set(value) = sp.edit().putString(KEY_PENDING_ALARM_CODES, value).apply()
+
     /* ------------------------------------------------------------ 多账号 */
 
     /** 已保存的账号，最近登录的排在前面 */
@@ -217,6 +227,8 @@ class AppPrefs(context: Context) {
         const val KEY_SECTION_TIMES = "section_times"
         const val KEY_FONT_SCALE = "font_scale"
         const val KEY_UPDATE_PROMPT_DATE = "update_prompt_date"
+        const val KEY_REMINDER_ENABLED = "reminder_enabled"
+        const val KEY_PENDING_ALARM_CODES = "pending_alarm_codes"
         const val KEY_ACCOUNTS = "accounts_json"
     }
 }

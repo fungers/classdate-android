@@ -10,6 +10,8 @@ import com.zhixing.timetable.ZhiXingApp
 import com.zhixing.timetable.data.CourseEntity
 import com.zhixing.timetable.network.TimetableFetchResult
 import com.zhixing.timetable.network.UpdateChecker
+import com.zhixing.timetable.notification.ClassReminder
+import com.zhixing.timetable.notification.ClassReminderScheduler
 import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.SectionTimes
 import com.zhixing.timetable.network.UpdateInfo
@@ -83,7 +85,9 @@ data class TimetableUiState(
     /** 各节课的起止时间 */
     val sectionTimes: List<SectionTime> = SectionTimes.DEFAULT,
     /** 字体大小倍数（1.0 标准 / 1.1 大 / 1.25 特大） */
-    val fontScale: Float = 1.1f
+    val fontScale: Float = 1.1f,
+    /** 上课前 20 分钟的胶囊提醒开关 */
+    val reminderEnabled: Boolean = true
 ) {
 
     /** 当前需要画出来的星期列（1..7，按设置隐藏周六/周日） */
@@ -118,6 +122,9 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     /** 当前账号的课表来源（Room 按 ownerId 分开查） */
     private val accountId = MutableStateFlow(prefs.username.trim())
 
+    /** 最近一次的课程实体列表，改作息/开关提醒时用来重排闹钟 */
+    private var latestCourses: List<CourseEntity> = emptyList()
+
     /** 更新检查/下载任务 */
     private var updateJob: Job? = null
 
@@ -143,12 +150,16 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             showSunday = prefs.showSunday,
             showOtherWeek = prefs.showOtherWeek,
             sectionTimes = prefs.sectionTimes,
-            fontScale = prefs.fontScale
+            fontScale = prefs.fontScale,
+            reminderEnabled = prefs.reminderEnabled
         )
 
         // 数据库变化实时刷新界面（只看当前账号那一份）
         viewModelScope.launch {
             accountId.flatMapLatest { id -> repo.observeCourses(id) }.collect { list ->
+                latestCourses = list
+                // 课表一变就重排上课提醒（切账号、刷新、改作息都会走到这）
+                ClassReminderScheduler.reschedule(app, prefs, list)
                 val items = list.map { it.toItem() }
                 _state.update { state ->
                     val maxWeek = maxOf(
@@ -470,6 +481,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         prefs.sectionTimes = valid
+        // 作息时间改了，上课前 20 分钟的时间点也跟着变
+        ClassReminderScheduler.reschedule(app, prefs, latestCourses)
         _state.update { it.copy(sectionTimes = valid, message = "上课时间已更新") }
     }
 
@@ -477,6 +490,30 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     fun setFontScale(scale: Float) {
         prefs.fontScale = scale
         _state.update { it.copy(fontScale = scale) }
+    }
+
+    /** 上课提醒开关：关掉就把排好的闹钟全部撤掉 */
+    fun setReminderEnabled(enabled: Boolean) {
+        prefs.reminderEnabled = enabled
+        ClassReminderScheduler.reschedule(app, prefs, latestCourses)
+        _state.update {
+            it.copy(
+                reminderEnabled = enabled,
+                message = if (enabled) "上课提醒已打开" else "上课提醒已关闭"
+            )
+        }
+    }
+
+    /** 设置页的「测试通知」：马上弹一条，确认通知权限和胶囊样式都正常 */
+    fun sendTestNotification() {
+        if (!ClassReminder.canPostNotifications(app)) {
+            _state.update {
+                it.copy(message = "通知权限没开，先去系统设置里允许「智行课程表」发通知")
+            }
+            return
+        }
+        ClassReminder.showTestNotification(app)
+        _state.update { it.copy(message = "测试通知已发出，看看状态栏和通知栏") }
     }
 
     /** 清空当前账号的本地课表缓存 */
