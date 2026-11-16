@@ -30,8 +30,10 @@ object UpdateChecker {
 
     fun fetch(manifestUrl: String): UpdateInfo {
         val request = Request.Builder()
-            .url(manifestUrl)
+            .url(bypassCache(manifestUrl))
             .header("User-Agent", "ZhiXingTimetable")
+            .header("Cache-Control", "no-cache")
+            .header("Pragma", "no-cache")
             .build()
 
         client.newCall(request).execute().use { response ->
@@ -70,6 +72,18 @@ object UpdateChecker {
     }
 
     fun isNewer(remote: String, local: String): Boolean = compareVersion(remote, local) > 0
+
+    /**
+     * 给地址加时间戳，绕过运营商/中间层的旧文件缓存。
+     * OSS 的签名地址一旦改参数会签名失效，所以带签名参数时保持原样。
+     */
+    fun bypassCache(url: String): String {
+        if (url.contains("OSSAccessKeyId=", ignoreCase = true) ||
+            url.contains("Signature=", ignoreCase = true)
+        ) return url
+        val sep = if (url.contains('?')) '&' else '?'
+        return url + sep + "t=" + System.currentTimeMillis()
+    }
 
     private fun parse(version: String): List<Int> = version
         .split('.', '-', '_')

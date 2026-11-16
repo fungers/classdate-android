@@ -57,6 +57,33 @@ class AppPrefs(context: Context) {
         get() = sp.getLong(KEY_LAST_SYNC, 0L)
         set(value) = sp.edit().putLong(KEY_LAST_SYNC, value).apply()
 
+    /** 上次启动时的版本号，用来判断是不是刚更新完，从而清掉残留安装包 */
+    var lastVersionName: String
+        get() = sp.getString(KEY_LAST_VERSION, "") ?: ""
+        set(value) = sp.edit().putString(KEY_LAST_VERSION, value).apply()
+
+    /* ------------------------------------------------------ 课表外观与显示 */
+
+    /** 是否显示周六的课 */
+    var showSaturday: Boolean
+        get() = sp.getBoolean(KEY_SHOW_SATURDAY, true)
+        set(value) = sp.edit().putBoolean(KEY_SHOW_SATURDAY, value).apply()
+
+    /** 是否显示周日的课 */
+    var showSunday: Boolean
+        get() = sp.getBoolean(KEY_SHOW_SUNDAY, true)
+        set(value) = sp.edit().putBoolean(KEY_SHOW_SUNDAY, value).apply()
+
+    /** 是否把其他周的课程也用浅色卡片显示出来 */
+    var showOtherWeek: Boolean
+        get() = sp.getBoolean(KEY_SHOW_OTHER_WEEK, false)
+        set(value) = sp.edit().putBoolean(KEY_SHOW_OTHER_WEEK, value).apply()
+
+    /** 课表空白处是否铺浅色方格底纹 */
+    var lightGrid: Boolean
+        get() = sp.getBoolean(KEY_LIGHT_GRID, true)
+        set(value) = sp.edit().putBoolean(KEY_LIGHT_GRID, value).apply()
+
     /* ------------------------------------------------------------ 多账号 */
 
     /** 已保存的账号，最近登录的排在前面 */
@@ -165,6 +192,11 @@ class AppPrefs(context: Context) {
         const val KEY_SEMESTER_START = "semester_start"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_LAST_SYNC = "last_sync"
+        const val KEY_LAST_VERSION = "last_version_name"
+        const val KEY_SHOW_SATURDAY = "show_saturday"
+        const val KEY_SHOW_SUNDAY = "show_sunday"
+        const val KEY_SHOW_OTHER_WEEK = "show_other_week"
+        const val KEY_LIGHT_GRID = "light_grid"
         const val KEY_ACCOUNTS = "accounts_json"
     }
 }

@@ -65,7 +65,11 @@ class MainActivity : ComponentActivity() {
                             onConsumeMessage = viewModel::consumeMessage,
                             onCheckUpdate = { viewModel.checkUpdate(manual = true) },
                             onStartUpdate = viewModel::startUpdate,
-                            onDismissUpdate = viewModel::dismissUpdateDialog
+                            onDismissUpdate = viewModel::dismissUpdateDialog,
+                            onShowSaturday = viewModel::setShowSaturday,
+                            onShowSunday = viewModel::setShowSunday,
+                            onShowOtherWeek = viewModel::setShowOtherWeek,
+                            onLightGrid = viewModel::setLightGrid
                         )
                     } else {
                         LoginScreen(

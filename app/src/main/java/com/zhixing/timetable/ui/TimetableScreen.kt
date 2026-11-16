@@ -2,6 +2,7 @@ package com.zhixing.timetable.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,13 +11,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -34,8 +40,6 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -52,7 +56,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -67,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,7 +86,6 @@ import com.zhixing.timetable.vm.TimetableUiState
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZoneOffset
 import kotlinx.coroutines.launch
 
 private val TIME_COLUMN_WIDTH = 34.dp
@@ -107,12 +110,17 @@ fun TimetableScreen(
     onConsumeMessage: () -> Unit,
     onCheckUpdate: () -> Unit,
     onStartUpdate: () -> Unit,
-    onDismissUpdate: () -> Unit
+    onDismissUpdate: () -> Unit,
+    onShowSaturday: (Boolean) -> Unit,
+    onShowSunday: (Boolean) -> Unit,
+    onShowOtherWeek: (Boolean) -> Unit,
+    onLightGrid: (Boolean) -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var detailCourse by remember { mutableStateOf<CourseItem?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.message) {
         val message = state.message
@@ -127,52 +135,84 @@ fun TimetableScreen(
         scope.launch { drawerState.close() }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            SettingsDrawer(
+    Box(Modifier.fillMaxSize()) {
+        if (showSettings) {
+            SettingsScreen(
                 state = state,
-                onClose = { scope.launch { drawerState.close() } },
+                onBack = { showSettings = false },
+                onThemeChange = onThemeChange,
+                onShowSaturday = onShowSaturday,
+                onShowSunday = onShowSunday,
+                onShowOtherWeek = onShowOtherWeek,
+                onLightGrid = onLightGrid,
                 onSetSemesterStart = onSetSemesterStart,
                 onClearCache = onClearCache,
-                onLogout = onLogout,
-                onThemeChange = onThemeChange,
-                onCheckUpdate = onCheckUpdate
+                onCheckUpdate = onCheckUpdate,
+                onLogout = onLogout
             )
-        }
-    ) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                TimetableHeader(
-                    state = state,
-                    onOpenDrawer = { scope.launch { drawerState.open() } },
-                    onSelectWeek = onSelectWeek,
-                    onToday = onToday,
-                    onRefresh = onRefresh,
-                    onSwitchAccount = onSwitchAccount,
-                    onAddAccount = onAddAccount
-                )
-            }
-        ) { innerPadding ->
-            PullToRefreshBox(
-                isRefreshing = state.isRefreshing,
-                onRefresh = onRefresh,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .navigationBarsPadding()
+        } else {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                drawerContent = {
+                    SettingsDrawer(
+                        state = state,
+                        onClose = { scope.launch { drawerState.close() } },
+                        onOpenSettings = {
+                            scope.launch { drawerState.close() }
+                            showSettings = true
+                        },
+                        onLogout = onLogout,
+                        onCheckUpdate = onCheckUpdate
+                    )
+                }
             ) {
-                if (state.courses.isEmpty()) {
-                    EmptyTimetable(state, onRefresh)
-                } else {
-                    Column(Modifier.fillMaxSize()) {
-                        DayHeader(state)
-                        TimetableGrid(state, onCourseClick = { detailCourse = it })
+                Scaffold(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    topBar = {
+                        TimetableHeader(
+                            state = state,
+                            onOpenDrawer = { scope.launch { drawerState.open() } },
+                            onSelectWeek = onSelectWeek,
+                            onToday = onToday,
+                            onRefresh = onRefresh,
+                            onSwitchAccount = onSwitchAccount,
+                            onAddAccount = onAddAccount
+                        )
+                    }
+                ) { innerPadding ->
+                    PullToRefreshBox(
+                        isRefreshing = state.isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                            )
+                            .padding(innerPadding)
+                            .navigationBarsPadding()
+                    ) {
+                        if (state.courses.isEmpty()) {
+                            EmptyTimetable(state, onRefresh)
+                        } else {
+                            Column(Modifier.fillMaxSize()) {
+                                DayHeader(state)
+                                TimetableGrid(state, onCourseClick = { detailCourse = it })
+                            }
+                        }
                     }
                 }
             }
+        }
+
+        // 设置页里操作完也会提示，snackbar 得跟着浮在上面
+        if (showSettings) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+            )
         }
     }
 
@@ -220,6 +260,7 @@ private fun TimetableHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -434,6 +475,7 @@ private fun DayHeader(state: TimetableUiState) {
     val colors = MaterialTheme.colorScheme
     val startDate = state.semesterStartMillis.toLocalDateOrNull()
     val today = LocalDate.now()
+    val days = state.visibleDays
 
     Column(Modifier.fillMaxWidth().background(colors.background)) {
         Row(
@@ -442,7 +484,7 @@ private fun DayHeader(state: TimetableUiState) {
                 .padding(vertical = 6.dp)
         ) {
             Spacer(Modifier.width(TIME_COLUMN_WIDTH))
-            for (day in 1..7) {
+            for (day in days) {
                 val isToday = today.dayOfWeek.value == day && state.selectedWeek == state.currentWeek
                 Column(
                     modifier = Modifier.weight(1f),
@@ -464,6 +506,29 @@ private fun DayHeader(state: TimetableUiState) {
             }
         }
         HorizontalDivider(color = colors.outlineVariant, thickness = 0.8.dp)
+
+        // 其他周课程打开时给个图例，浅色卡片不至于看得莫名其妙
+        if (state.showOtherWeek) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = TIME_COLUMN_WIDTH + 4.dp, top = 4.dp, bottom = 1.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(colors.primary.copy(alpha = 0.28f))
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "浅色卡片 = 其他周的课程",
+                    fontSize = 9.sp,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.85f)
+                )
+            }
+        }
     }
 }
 
@@ -472,7 +537,11 @@ private fun DayHeader(state: TimetableUiState) {
 @Composable
 private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val dark = LocalIsDarkTheme.current
     val scrollState = rememberScrollState()
+    val days = state.visibleDays
+    // 浅色方格底纹：浅色主题用偏蓝的淡底，深色主题用比背景亮一档的表面色
+    val cellTint = if (dark) colors.surfaceVariant.copy(alpha = 0.6f) else Color(0xFFE9F0FB)
 
     Column(
         Modifier
@@ -480,7 +549,7 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
             .verticalScroll(scrollState)
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val dayWidth: Dp = (maxWidth - TIME_COLUMN_WIDTH) / 7
+            val dayWidth: Dp = (maxWidth - TIME_COLUMN_WIDTH) / days.size
             val totalHeight = SECTION_HEIGHT * WeekUtils.TOTAL_SECTIONS
 
             Row(Modifier.fillMaxWidth().height(totalHeight)) {
@@ -516,8 +585,8 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
                     }
                 }
 
-                // 七天课程列
-                for (day in 1..7) {
+                // 课程列（列数跟着设置走）
+                for (day in days) {
                     val isToday = LocalDate.now().dayOfWeek.value == day &&
                         state.selectedWeek == state.currentWeek
                     Box(
@@ -525,6 +594,21 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
                             .width(dayWidth)
                             .fillMaxHeight()
                     ) {
+                        // 浅色方格底纹（棋盘格），关掉就是纯底色
+                        if (state.lightGrid) {
+                            for (index in 0 until WeekUtils.TOTAL_SECTIONS) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .offset(y = SECTION_HEIGHT * index)
+                                        .height(SECTION_HEIGHT)
+                                        .background(
+                                            if ((index + day) % 2 == 0) cellTint else Color.Transparent
+                                        )
+                                )
+                            }
+                        }
+
                         Box(
                             Modifier
                                 .fillMaxHeight()
@@ -550,11 +634,39 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
                             )
                         }
 
-                        // 本周课程
-                        val dayCourses = state.courses.filter {
-                            it.dayOfWeek == day && it.weeks.contains(state.selectedWeek)
+                        val dayCourses = state.courses.filter { it.dayOfWeek == day }
+                        val inWeek = dayCourses.filter { it.weeks.contains(state.selectedWeek) }
+                        val otherWeek = if (state.showOtherWeek) {
+                            dayCourses.filterNot { it.weeks.contains(state.selectedWeek) }
+                        } else {
+                            emptyList()
                         }
-                        layoutCourses(dayCourses).forEach { layout ->
+
+                        // 先铺其他周的浅色卡片，本周课程压在上面
+                        if (otherWeek.isNotEmpty()) {
+                            layoutCourses(otherWeek).forEach { layout ->
+                                val top = SECTION_HEIGHT * (layout.course.startSection - 1)
+                                val cardHeight = SECTION_HEIGHT *
+                                    (layout.course.endSection - layout.course.startSection + 1)
+                                val laneWidth = dayWidth / layout.laneCount
+                                Box(
+                                    Modifier
+                                        .offset(x = laneWidth * layout.lane, y = top)
+                                        .width(laneWidth)
+                                        .height(cardHeight)
+                                        .padding(horizontal = 1.5.dp, vertical = 1.5.dp)
+                                ) {
+                                    CourseCard(
+                                        course = layout.course,
+                                        modifier = Modifier.fillMaxSize(),
+                                        ghost = true,
+                                        onClick = { onCourseClick(layout.course) }
+                                    )
+                                }
+                            }
+                        }
+
+                        layoutCourses(inWeek).forEach { layout ->
                             val top = SECTION_HEIGHT * (layout.course.startSection - 1)
                             val cardHeight =
                                 SECTION_HEIGHT * (layout.course.endSection - layout.course.startSection + 1)
@@ -623,18 +735,45 @@ private fun layoutCourses(courses: List<CourseItem>): List<LaidOutCourse> {
     return result
 }
 
-/** 单张课程卡片 */
+/** 单张课程卡片；ghost=true 表示这是其他周的课，用浅色描边样式 */
 @Composable
-private fun CourseCard(course: CourseItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun CourseCard(
+    course: CourseItem,
+    modifier: Modifier = Modifier,
+    ghost: Boolean = false,
+    onClick: () -> Unit
+) {
     val dark = LocalIsDarkTheme.current
     val colors = MaterialTheme.colorScheme
     val span = course.endSection - course.startSection + 1
-    val background = courseColor(course.name + course.teacher, dark)
+    val base = courseColor(course.name + course.teacher, dark)
+    val background = if (ghost) {
+        base.copy(alpha = if (dark) 0.22f else 0.4f)
+    } else {
+        base
+    }
+    val outline = if (ghost) {
+        lerp(base, colors.onSurfaceVariant, 0.45f)
+    } else {
+        base
+    }
+    val nameColor = if (ghost) colors.onSurfaceVariant else colors.onSurface
 
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(background)
+            .then(
+                if (ghost) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = outline.copy(alpha = if (dark) 0.75f else 0.85f),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 3.dp, vertical = 3.dp)
     ) {
@@ -643,8 +782,8 @@ private fun CourseCard(course: CourseItem, modifier: Modifier = Modifier, onClic
                 text = course.name,
                 fontSize = 9.5.sp,
                 lineHeight = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSurface,
+                fontWeight = if (ghost) FontWeight.Medium else FontWeight.SemiBold,
+                color = nameColor,
                 maxLines = if (span >= 2) 4 else 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -653,7 +792,7 @@ private fun CourseCard(course: CourseItem, modifier: Modifier = Modifier, onClic
                 text = shortRoom(course.room),
                 fontSize = 8.sp,
                 lineHeight = 9.5.sp,
-                color = colors.onSurfaceVariant,
+                color = colors.onSurfaceVariant.copy(alpha = if (ghost) 0.8f else 1f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -662,7 +801,7 @@ private fun CourseCard(course: CourseItem, modifier: Modifier = Modifier, onClic
                     text = course.teacher,
                     fontSize = 8.sp,
                     lineHeight = 9.5.sp,
-                    color = colors.onSurfaceVariant.copy(alpha = 0.9f),
+                    color = colors.onSurfaceVariant.copy(alpha = if (ghost) 0.7f else 0.9f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -728,16 +867,11 @@ private fun EmptyTimetable(state: TimetableUiState, onRefresh: () -> Unit) {
 private fun SettingsDrawer(
     state: TimetableUiState,
     onClose: () -> Unit,
-    onSetSemesterStart: (LocalDate) -> Unit,
-    onClearCache: () -> Unit,
+    onOpenSettings: () -> Unit,
     onLogout: () -> Unit,
-    onThemeChange: (Int) -> Unit,
     onCheckUpdate: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showClearConfirm by remember { mutableStateOf(false) }
-    var showAbout by remember { mutableStateOf(false) }
 
     ModalDrawerSheet(
         drawerContainerColor = colors.surface,
@@ -839,44 +973,22 @@ private fun SettingsDrawer(
             HorizontalDivider(color = colors.outlineVariant)
 
             // 课表设置
-            SectionTitle("课表设置")
+            SectionTitle("课表")
+            DrawerItem(
+                title = "课表外观与显示",
+                subtitle = listOf(
+                    "${state.visibleDays.size} 天",
+                    if (state.lightGrid) "浅色方格" else "纯底色",
+                    if (state.showOtherWeek) "含其他周课程" else "只看本周"
+                ).joinToString(" · "),
+                onClick = onOpenSettings
+            )
             DrawerItem(
                 title = "开学第一周",
                 subtitle = state.semesterStartMillis.toLocalDateOrNull()?.let { date ->
                     String.format("%d年%d月%d日（周一）", date.year, date.monthValue, date.dayOfMonth)
-                } ?: "未设置，点击选择开学第一周周一的日期",
-                onClick = { showDatePicker = true }
-            )
-            DrawerItem(
-                title = "学期",
-                subtitle = state.semesterName.ifBlank { "同步课表后自动获取" },
-                onClick = {}
-            )
-
-            // 主题
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                Text(
-                    text = "主题",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onSurface
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeChip("跟随系统", state.themeMode == 0) { onThemeChange(0) }
-                    ThemeChip("浅色", state.themeMode == 1) { onThemeChange(1) }
-                    ThemeChip("深色", state.themeMode == 2) { onThemeChange(2) }
-                }
-            }
-
-            HorizontalDivider(color = colors.outlineVariant)
-
-            // 数据
-            SectionTitle("数据")
-            DrawerItem(
-                title = "清除课表缓存",
-                subtitle = "清空本地缓存的课程，重新同步可恢复",
-                onClick = { showClearConfirm = true }
+                } ?: "未设置，进入设置选择日期",
+                onClick = onOpenSettings
             )
 
             HorizontalDivider(color = colors.outlineVariant)
@@ -896,11 +1008,6 @@ private fun SettingsDrawer(
                 }
             )
             DrawerItem(
-                title = "关于智行课程表",
-                subtitle = "版本 ${BuildConfig.VERSION_NAME}",
-                onClick = { showAbout = true }
-            )
-            DrawerItem(
                 title = "退出登录",
                 subtitle = "退出后需重新输入教务账号",
                 onClick = {
@@ -912,61 +1019,6 @@ private fun SettingsDrawer(
 
             Spacer(Modifier.height(30.dp))
         }
-    }
-
-    // 开学日期选择
-    if (showDatePicker) {
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = state.semesterStartMillis.takeIf { it > 0L }
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    val millis = pickerState.selectedDateMillis
-                    if (millis != null) {
-                        onSetSemesterStart(
-                            Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                        )
-                    }
-                    showDatePicker = false
-                }) { Text("确定") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("取消") }
-            }
-        ) {
-            DatePicker(state = pickerState, showModeToggle = false)
-        }
-    }
-
-    // 清除缓存确认
-    if (showClearConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearConfirm = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("清除课表缓存？", fontSize = 16.sp) },
-            text = {
-                Text(
-                    "将删除本地保存的课程数据，下次下拉刷新会重新从教务系统拉取。",
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onClearCache()
-                    showClearConfirm = false
-                }) { Text("清除", color = colors.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) { Text("取消") }
-            }
-        )
-    }
-
-    // 关于页
-    if (showAbout) {
-        AboutDialog(onDismiss = { showAbout = false })
     }
 }
 
@@ -1020,26 +1072,7 @@ private fun DrawerItem(
     }
 }
 
-@Composable
-private fun ThemeChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) colors.primary else colors.surfaceVariant)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
-    ) {
-        Text(
-            text = text,
-            fontSize = 11.5.sp,
-            color = if (selected) colors.onPrimary else colors.onSurfaceVariant
-        )
-    }
-}
-
 /* ------------------------------------------------------------- 课程详情 */
-
 @Composable
 private fun CourseDetailDialog(course: CourseItem, onDismiss: () -> Unit) {
     AlertDialog(
@@ -1087,59 +1120,6 @@ private fun DetailRow(label: String, value: String) {
             color = colors.onSurface
         )
     }
-}
-
-/* ---------------------------------------------------------------- 关于页 */
-
-@Composable
-private fun AboutDialog(onDismiss: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("知道了") }
-        },
-        title = {
-            Text("关于智行课程表", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        },
-        text = {
-            Column {
-                Text(
-                    "版本 ${BuildConfig.VERSION_NAME}",
-                    fontSize = 12.sp,
-                    color = colors.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "智行课程表是一款本地课表工具，可登录广西职业师范学院教务系统，自动解析并同步个人课表，支持周课表查看、周次切换、离线缓存与浅色/深色主题。",
-                    fontSize = 12.5.sp,
-                    lineHeight = 19.sp,
-                    color = colors.onSurface
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "数据来源",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onSurface
-                )
-                Text(
-                    "jw.gxvnu.edu.cn（正方教务系统）",
-                    fontSize = 12.sp,
-                    color = colors.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "账号密码仅保存在本机，仅用于登录教务系统抓取课表；本应用不含广告、埋点与任何第三方统计。",
-                    fontSize = 11.sp,
-                    lineHeight = 17.sp,
-                    color = colors.onSurfaceVariant
-                )
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp)
-    )
 }
 
 /* ---------------------------------------------------------------- 更新弹窗 */

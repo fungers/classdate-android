@@ -72,8 +72,26 @@ data class TimetableUiState(
     val updateInfo: UpdateInfo? = null,
     val updateDialogVisible: Boolean = false,
     val updateDownloading: Boolean = false,
-    val updateProgress: Int = 0
-)
+    val updateProgress: Int = 0,
+    // 课表外观与显示范围
+    val showSaturday: Boolean = true,
+    val showSunday: Boolean = true,
+    /** 其他周的课程也用浅色卡片显示 */
+    val showOtherWeek: Boolean = false,
+    /** 课表空白处铺浅色方格底纹 */
+    val lightGrid: Boolean = true
+) {
+
+    /** 当前需要画出来的星期列（1..7，按设置隐藏周六/周日） */
+    val visibleDays: List<Int>
+        get() = (1..7).filter { day ->
+            when (day) {
+                6 -> showSaturday
+                7 -> showSunday
+                else -> true
+            }
+        }
+}
 
 /**
  * 课表 ViewModel：登录、刷新、周切换、设置等全部操作都经过这里。
@@ -116,7 +134,11 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             lastSyncMillis = prefs.lastSync,
             themeMode = prefs.themeMode,
             savedAccounts = prefs.accounts(),
-            currentAccountId = prefs.username.trim()
+            currentAccountId = prefs.username.trim(),
+            showSaturday = prefs.showSaturday,
+            showSunday = prefs.showSunday,
+            showOtherWeek = prefs.showOtherWeek,
+            lightGrid = prefs.lightGrid
         )
 
         // 数据库变化实时刷新界面（只看当前账号那一份）
@@ -200,7 +222,11 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _state.update { it.copy(updateDownloading = true, updateProgress = 0) }
             try {
-                val apk = UpdateInstaller.download(getApplication(), info.downloadUrl) { percent ->
+                val apk = UpdateInstaller.download(
+                    getApplication(),
+                    info.downloadUrl,
+                    info.version
+                ) { percent ->
                     _state.update { it.copy(updateProgress = percent) }
                 }
                 val launched = UpdateInstaller.install(getApplication(), apk)
@@ -406,6 +432,27 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     fun setThemeMode(mode: Int) {
         prefs.themeMode = mode
         _state.update { it.copy(themeMode = mode) }
+    }
+
+    fun setShowSaturday(enabled: Boolean) {
+        prefs.showSaturday = enabled
+        _state.update { it.copy(showSaturday = enabled) }
+    }
+
+    fun setShowSunday(enabled: Boolean) {
+        prefs.showSunday = enabled
+        _state.update { it.copy(showSunday = enabled) }
+    }
+
+    /** 打开后其他周的课程以浅色卡片叠在课表里，关闭则只看所选周 */
+    fun setShowOtherWeek(enabled: Boolean) {
+        prefs.showOtherWeek = enabled
+        _state.update { it.copy(showOtherWeek = enabled) }
+    }
+
+    fun setLightGrid(enabled: Boolean) {
+        prefs.lightGrid = enabled
+        _state.update { it.copy(lightGrid = enabled) }
     }
 
     /** 清空当前账号的本地课表缓存 */

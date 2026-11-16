@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <!-- 更新包放在 cache/update/ 下 -->
-    <cache-path name="update" path="update/" />
+    <!-- 更新包放在 files/update/ 下（比 cache 稳，不会被系统清理） -->
+    <files-path name="update" path="update/" />
+    <!-- 兼容旧版本把包放在 cache/update/ 的情况 -->
+    <cache-path name="update_cache" path="update/" />
 </paths>

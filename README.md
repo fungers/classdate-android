@@ -6,7 +6,7 @@
 - 最低版本：Android 8.0（API 26）
 - 权限：`INTERNET`、`REQUEST_INSTALL_PACKAGES`（用于应用内更新安装）
 - 包名：`com.zhixing.timetable`
-- 当前版本：**1.0.3**（versionCode 4）
+- 当前版本：**1.0.5**（versionCode 6）
 
 ## 功能
 
@@ -17,10 +17,45 @@
 | 课表抓取 | 登录后读取课表查询页的当前学年学期，POST `xskbcx_cxXsKb.html` 获取 JSON 课表，Jsoup 兜底解析 HTML 表格 |
 | 课表主页 | 周一至周日 × 11 节网格，课程卡片显示课程名/教室/教师，支持上一周/下一周、周次下拉、回到本周 |
 | 下拉刷新 | 携带已保存账号重新登录并拉取课表 |
-| 本地缓存 | 课程写入 Room，无网络时直接展示缓存；侧边栏可手动清空 |
-| 侧边设置 | 学生信息、课程数/当前周/上次同步、开学第一周日期、主题切换、清除缓存、关于、退出登录 |
+| 本地缓存 | 课程写入 Room，无网络时直接展示缓存；设置页可手动清空 |
+| 设置页 | 独立全屏页面：实时课表预览、课表外观（主题 + 浅色方格）、课表显示（周六/周日/非本周课程）、学期（开学第一周 / 当前学期）、数据（清缓存 / 检查更新 / 关于），右上角退出登录 |
+| 侧边抽屉 | 学生信息、课程数/当前周/上次同步，以及「课表外观与显示」「开学第一周」两个入口（都跳设置页）、检查更新、退出登录 |
 | 主题 | 浅色 / 深色 / 跟随系统，卡片为 WakeUp 风格浅色圆角卡片 |
+| 浅色方格 | 课表空白处铺棋盘格浅色底纹，关掉即纯底色；深浅色两套配色自动切换 |
+| 非本周课程 | 打开后其他周的课以浅色（ghost）卡片铺在本周课程下层，带描边和「浅色卡片 = 其他周的课程」图例 |
+| 显示周六 / 周日 | 关掉即从网格里去掉该列（7 天 → 6 天 → 5 天），列自动变宽 |
+| 屏幕适配 | 竖屏、横屏（含右侧手势条安全区）、平板大宽度都可用；设置页内容居中最大 600dp，横屏不拉成一条 |
 | 远程更新 | 启动静默检查 OSS 上的更新清单，发现新版本弹窗提示；下载 ZIP 后自动改名为 APK 并拉起系统安装器 |
+
+## 设置与外观（1.0.5 新增）
+
+设置不再是抽屉里的一堆零散条目，而是一个独立的全屏页面 `ui/SettingsScreen.kt`：顶部固定顶栏（返回 / 「设置 · 课表外观与显示」/ 退出登录），内容区可滚动并居中限制 600dp，横屏、平板都不会被拉成长条。
+
+| 分组 | 设置项 | 说明 |
+| --- | --- | --- |
+| 预览 | 这样看 | 实时预览卡：按当前设置画出「N 天 × 11 节」的迷你课表，含棋盘格、实色本周课程卡与浅色 ghost 卡，底部文案随「显示非本周课程」切换 |
+| 课表外观 | 主题 | 跟随系统 / 浅色 / 深色 三段式控件 |
+| 课表外观 | 浅色方格 | 默认开；打开时课表空白格按 `(列 + 行) % 2` 铺棋盘格底纹（浅色 `#E9F0FB`，深色用 `surfaceVariant`），关掉是纯底色 + 网格线 |
+| 课表显示 | 显示周六 | 默认开；副标题会统计本学期周六有几门课，并提示关掉后看不到它 |
+| 课表显示 | 显示周日 | 默认开；同上，两列都关掉时课表为 5 天，列宽自动变宽 |
+| 课表显示 | 显示非本周课程 | 默认关；打开后其他周的课以浅色 ghost 卡片画出 |
+| 学期 | 开学第一周 | DatePicker 修改学期第一周周一的日期，用于换算「第 N 周」 |
+| 学期 | 当前学期 | 只读展示学期名与「第 N 周」 |
+| 数据 | 清除课表缓存 / 检查更新 / 关于 | 清缓存带确认弹窗；更新与关于沿用原有逻辑 |
+
+存储：`AppPrefs` 新增 4 个布尔项 `show_saturday`、`show_sunday`、`show_other_week`、`light_grid`（默认 `true / true / false / true`）；`TimetableUiState` 增加对应字段和 `visibleDays`（按设置过滤出 1..7 的可见天，至少 5 天）。
+
+非本周课程（ghost）渲染：
+
+- 本周课与其他周课**分开算泳道**（各自 `layoutCourses()`），ghost 先画、本周课压在上面，互不挤占位置；
+- 卡片为浅色填充 + 用 `lerp(卡片色, onSurfaceVariant, 0.45f)` 生成的深一档描边（浅色主题 alpha 0.85、深色 0.75，1dp），文字改用 `onSurfaceVariant`；
+- 打开时 `DayHeader` 下方出现图例「浅色卡片 = 其他周的课程」。
+
+界面适配：
+
+- 表头与网格按 `visibleDays.size` 均分宽度（`(maxWidth - 时间列) / 天数`），7/6/5 天都能撑满且文字不变形；
+- 顶栏、设置页内容、课表内容都做了 `WindowInsets.safeDrawing` 的水平安全区，横屏时右侧手势条/导航条不会压住「今天」「刷新」按钮或「退出登录」；
+- 设置页内容 `widthIn(max = 600.dp)` 居中，平板（800dp 宽）下卡片不会横跨整屏。
 
 ## 远程更新
 
@@ -43,8 +78,8 @@ https://…/智行课程表-v1.0.2.zip     ← 含 http(s) 的行：安装包地
 流程：
 
 1. 版本号按点号逐段数字比较（1.0.10 > 1.0.2），大于本地 `versionName` 才提示；
-2. 下载 ZIP 到 `cacheDir/update/update_package.zip`，边下边更新进度百分比；
-3. 校验包内是否有 `AndroidManifest.xml`：有则直接改名为 `update.apk`，若是压缩包则解出内部 APK；
+2. 下载 ZIP 到 `filesDir/update/update-v<版本>.apk`（放 files 目录，系统不会自动清理），边下边更新进度百分比；
+3. 校验包内是否有 `AndroidManifest.xml`：有则直接改名为 `.apk`，若是压缩包则解出内部 APK；
 4. 通过 `FileProvider`（`${applicationId}.fileprovider`）以 `application/vnd.android.package-archive` 拉起系统安装器，用户确认后覆盖安装。
 
 细节：
@@ -52,6 +87,21 @@ https://…/智行课程表-v1.0.2.zip     ← 含 http(s) 的行：安装包地
 - 未授予「安装未知应用」时，先跳系统的该权限设置页，授权后回到 App 再点「立即更新」。
 - 明文 HTTP 仅对 `10.0.2.2 / 127.0.0.1 / localhost` 放通（见 `res/xml/network_security_config.xml`），正式地址必须 HTTPS。
 - 版本号按 1.0.1 → 1.0.2 → 1.0.3 递增；每次发版需同步更新 OSS 上的 `更新.txt`，并把 `versionCode` 加 1。
+
+### 1.0.5：安装链路的三道闸门
+
+之前出现过「装完还是旧版、开一次又提示更新」的死循环，根因是下载到的包内容比已装版本还旧（OSS 同名包被覆盖后仍取到旧内容）。现在加了：
+
+1. **绕缓存**：请求带 `Cache-Control: no-cache`，下载地址追加 `t=<时间戳>`（含 `OSSAccessKeyId`/`Signature` 的签名地址保持原样，否则签名失效）；
+2. **校验包内版本**：下载后用 `PackageManager.getPackageArchiveInfo` 读包里的 `versionName`/`versionCode`，和清单不一致就删包并提示「下载到的是 vX，不是清单上的 vY」；`versionCode` 不比当前大也拒绝安装；
+3. **完整性校验**：按 `Content-Length` 比对，没下完整就删文件重来。
+
+另外每次新版本用**新的包名**（`智行课程表-v1.0.5.zip`），避免同名覆盖踩缓存。
+
+### 安装完成后自动删除安装包
+
+`ZhiXingApp.onCreate()` 里比较 `BuildConfig.VERSION_NAME` 和本地记录的 `last_version_name`：只有版本号变了（说明刚更新完重启）才清掉 `filesDir/update` 和 `cacheDir/update`，避免安装器还在读文件时误删。全新安装同样会清一次，无副作用。
+
 
 ## 多账号与顶部切换
 
@@ -86,7 +136,20 @@ https://…/智行课程表-v1.0.2.zip     ← 含 http(s) 的行：安装包地
 
 ## 截图
 
-截图保存在本地 `docs/screenshots/`（`login`、`timetable-light`、`timetable-dark`、`settings` 四张 PNG），仓库里只放源码，二进制图片未上传。
+截图保存在本地 `docs/screenshots/`，仓库里只放源码，二进制图片未上传：
+
+| 文件 | 内容 |
+| --- | --- |
+| `login.png` | 登录页 |
+| `timetable-light.png` | 竖屏 7 天 + 浅色方格（默认态） |
+| `timetable-ghost.png` | 打开「显示非本周课程」后的 ghost 卡片与图例 |
+| `timetable-6days.png` / `timetable-5days.png` | 关掉周六 / 再关掉周日后的 6 天、5 天 |
+| `timetable-grid-off.png` | 关掉「浅色方格」后的纯底色网格 |
+| `timetable-dark.png` | 深色主题 + 棋盘格 + ghost |
+| `settings.png` / `settings-bottom.png` | 设置页上半（预览 + 外观 + 显示）与下半（学期 + 数据） |
+| `settings-dark.png` | 深色主题的设置页 |
+| `landscape-timetable.png` / `landscape-settings.png` | 横屏课表与横屏设置页 |
+| `tablet-timetable.png` / `tablet-settings.png` | 平板宽度（800dp）下的课表与设置页 |
 
 ## 解析字段
 
@@ -106,7 +169,7 @@ https://…/智行课程表-v1.0.2.zip     ← 含 http(s) 的行：安装包地
 │  ├─ update/UpdateInstaller.kt 下载更新包 → 改名为 APK → 拉起系统安装器
 │  ├─ util/WeekUtils.kt        周次解析、周数计算、开学日期估算
 │  ├─ vm/TimetableViewModel.kt 界面状态与所有业务动作
-│  └─ ui/                      登录页、课表页、侧边设置、课程详情、关于
+│  └─ ui/                      登录页、课表页、设置页（SettingsScreen）、课程详情、主题
 ├─ app/src/test/               周次解析与真实课表 JSON 解析的单元测试
 ├─ app/build.gradle.kts        compileSdk 34 / minSdk 26 / 正式签名配置
 └─ local.properties            Android SDK 路径（本机）
@@ -129,7 +192,7 @@ gradlew.bat assembleRelease
 > `storePassword=… / keyAlias=xfen / keyPassword=…`；也可用环境变量
 > `XZD_STORE_PASSWORD`、`XZD_KEY_PASSWORD` 代替。
 
-- 交付包：`D:\zm\课程表\智行课程表-v1.0.3.apk`（包名 `com.zhixing.timetable`，versionName 1.0.3 / versionCode 4）
+- 交付包：`D:\zm\课程表\智行课程表-v1.0.5.apk`（包名 `com.zhixing.timetable`，versionName 1.0.5 / versionCode 6）
 - 签名证书 SHA-256：`80fb79f6f3325fea0bc1b04fab44306e0199dde02f062c791146a69cc381979f`（RSA 2048，DN=C=cn）
 
 > 项目路径含中文，已在 `gradle.properties` 打开 `android.overridePathCheck=true`；若移动到纯英文路径可去掉该项。
@@ -140,7 +203,7 @@ gradlew.bat assembleRelease
 2. 想加第二个账号：首页右上角头像 → 「添加其他账号」，在登录页输入另一套学号密码，登录成功自动切过去，原来那账号仍然在册。
 3. 日常换账号：直接点右上角头像，菜单里选另一个账号即可，有缓存的课表立刻出来，不用退出重登。
 4. 同步成功后进入周课表，左右箭头切换周次，点「第 X 周」可直接选周，「今天」回到当前周。
-5. 侧边栏可设置「开学第一周」（用于换算当前周数，默认按学期估算，如 2026-2027 第 1 学期为 2026 年 8 月 31 日）、切换主题、清除缓存、退出登录。
+5. 侧边栏「课表外观与显示」进入设置页：在这里切主题、开关浅色方格、开关周六/周日/非本周课程、改开学第一周、清缓存、检查更新；抽屉只保留入口和退出登录。
 6. 无网络或教务不可用时，仍显示上一次缓存的课表。
 
 ## 单元测试
