@@ -69,6 +69,8 @@ class MainActivity : ComponentActivity() {
                         LoginScreen(
                             state = state,
                             onLogin = viewModel::login,
+                            onQuickLogin = viewModel::quickLogin,
+                            onRemoveAccount = viewModel::removeAccount,
                             onClearError = viewModel::clearLoginError
                         )
                     }

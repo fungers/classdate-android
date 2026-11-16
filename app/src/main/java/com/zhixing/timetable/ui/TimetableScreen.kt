@@ -769,7 +769,10 @@ private fun SettingsDrawer(
                     state.updateDownloading -> "正在下载更新（${state.updateProgress}%）"
                     else -> "当前版本 v${BuildConfig.VERSION_NAME}"
                 },
-                onClick = onCheckUpdate
+                onClick = {
+                    onClose()
+                    onCheckUpdate()
+                }
             )
             DrawerItem(
                 title = "关于智行课程表",

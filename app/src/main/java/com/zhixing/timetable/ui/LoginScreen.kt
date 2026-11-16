@@ -1,6 +1,7 @@
 package com.zhixing.timetable.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,14 +18,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -44,24 +43,33 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zhixing.timetable.SavedAccount
 import com.zhixing.timetable.vm.TimetableUiState
 
 /**
- * 登录页：输入学号密码，登录后自动同步教务课表。
+ * 登录页：已保存的账号一键快捷登录教务系统，也支持新增其他账号。
  */
 @Composable
 fun LoginScreen(
     state: TimetableUiState,
     onLogin: (String, String) -> Unit,
+    onQuickLogin: (SavedAccount) -> Unit,
+    onRemoveAccount: (String) -> Unit,
     onClearError: () -> Unit
 ) {
-    var username by rememberSaveable { mutableStateOf(state.studentNo) }
+    var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var showForm by rememberSaveable { mutableStateOf(false) }
 
     val colors = MaterialTheme.colorScheme
+    val accounts = state.savedAccounts
+    val formVisible = accounts.isEmpty() || showForm
+    val busy = state.isRefreshing
+
     val backgroundBrush = Brush.verticalGradient(
         listOf(
             colors.primary.copy(alpha = 0.10f),
@@ -115,134 +123,206 @@ fun LoginScreen(
                 color = colors.onSurfaceVariant
             )
 
-            Spacer(Modifier.height(34.dp))
+            Spacer(Modifier.height(30.dp))
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = colors.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp)) {
-                    Text(
-                        text = "登录教务系统",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "使用教务系统的学号与密码登录",
-                        fontSize = 11.sp,
-                        color = colors.onSurfaceVariant
-                    )
-
-                    Spacer(Modifier.height(18.dp))
-
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = {
-                            username = it
-                            onClearError()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("学号") },
-                        placeholder = { Text("请输入学号") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
-                            imeAction = ImeAction.Next
+            // 快捷账号登录
+            if (accounts.isNotEmpty()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 14.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "快捷登录",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                text = "${accounts.size} 个账号",
+                                fontSize = 11.sp,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "点击账号直接登录教务系统",
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            fontSize = 11.sp,
+                            color = colors.onSurfaceVariant
                         )
+                        Spacer(Modifier.height(6.dp))
+
+                        accounts.forEachIndexed { index, account ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    color = colors.outlineVariant.copy(alpha = 0.4f)
+                                )
+                            }
+                            AccountRow(
+                                account = account,
+                                logging = busy && state.loggingAccountId == account.studentId,
+                                enabled = !busy,
+                                onClick = { onQuickLogin(account) },
+                                onRemove = { onRemoveAccount(account.studentId) }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                TextButton(onClick = { showForm = !showForm }) {
+                    Text(
+                        text = if (showForm) "收起账号密码登录" else "使用其他账号登录",
+                        fontSize = 13.sp,
+                        color = colors.primary
                     )
+                }
+            }
 
-                    Spacer(Modifier.height(12.dp))
+            // 账号密码表单
+            if (formVisible) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp)) {
+                        Text(
+                            text = if (accounts.isEmpty()) "登录教务系统" else "添加并登录新账号",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "使用教务系统的学号与密码登录",
+                            fontSize = 11.sp,
+                            color = colors.onSurfaceVariant
+                        )
 
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = {
-                            password = it
-                            onClearError()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("密码") },
-                        placeholder = { Text("请输入密码") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        visualTransformation = if (passwordVisible) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done
-                        ),
-                        trailingIcon = {
-                            TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Spacer(Modifier.height(18.dp))
+
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = {
+                                username = it
+                                onClearError()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("学号") },
+                            placeholder = { Text("请输入学号") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Next
+                            )
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = {
+                                password = it
+                                onClearError()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("密码") },
+                            placeholder = { Text("请输入密码") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            visualTransformation = if (passwordVisible) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            trailingIcon = {
+                                TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Text(
+                                        text = if (passwordVisible) "隐藏" else "显示",
+                                        fontSize = 12.sp,
+                                        color = colors.primary
+                                    )
+                                }
+                            }
+                        )
+
+                        if (!state.loginError.isNullOrBlank()) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Start,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.error)
+                                )
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (passwordVisible) "隐藏" else "显示",
-                                    fontSize = 12.sp,
-                                    color = colors.primary
+                                    text = state.loginError,
+                                    color = colors.error,
+                                    fontSize = 12.sp
                                 )
                             }
                         }
-                    )
 
-                    if (!state.loginError.isNullOrBlank()) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Start,
-                            verticalAlignment = Alignment.CenterVertically
+                        Spacer(Modifier.height(20.dp))
+
+                        Button(
+                            onClick = { onLogin(username.trim(), password) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+                            enabled = !busy
                         ) {
-                            Box(
-                                Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.error)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = state.loginError,
-                                color = colors.error,
-                                fontSize = 12.sp
-                            )
+                            if (busy && state.loggingAccountId == null) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = colors.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text("正在登录…", fontSize = 15.sp)
+                            } else {
+                                Text(
+                                    text = "登录并同步课表",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
+
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "账号密码仅保存在本机，不会上传到任何服务器",
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                            fontSize = 10.5.sp,
+                            color = colors.onSurfaceVariant
+                        )
                     }
-
-                    Spacer(Modifier.height(20.dp))
-
-                    Button(
-                        onClick = { onLogin(username.trim(), password) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-                        enabled = !state.isRefreshing
-                    ) {
-                        if (state.isRefreshing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = colors.onPrimary,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text("正在登录…", fontSize = 15.sp)
-                        } else {
-                            Text("登录并同步课表", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = "账号密码仅保存在本机，不会上传到任何服务器",
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
-                        fontSize = 10.5.sp,
-                        color = colors.onSurfaceVariant
-                    )
                 }
             }
 
@@ -253,6 +333,79 @@ fun LoginScreen(
                 color = colors.onSurfaceVariant.copy(alpha = 0.7f)
             )
             Spacer(Modifier.height(40.dp))
+        }
+    }
+}
+
+/** 单个快捷账号卡片行 */
+@Composable
+private fun AccountRow(
+    account: SavedAccount,
+    logging: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val displayName = account.name.ifBlank { account.studentId }
+    val initial = if (account.name.isNotBlank()) account.name.take(1) else account.studentId.takeLast(2)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(colors.primary.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (logging) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = colors.primary,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Text(
+                    text = initial,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.primary
+                )
+            }
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = displayName,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = buildString {
+                    append(account.studentId)
+                    if (account.className.isNotBlank()) append(" · ").append(account.className)
+                },
+                fontSize = 11.sp,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        TextButton(onClick = onRemove, enabled = enabled) {
+            Text("移除", fontSize = 12.sp, color = colors.onSurfaceVariant)
         }
     }
 }

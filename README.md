@@ -6,13 +6,14 @@
 - 最低版本：Android 8.0（API 26）
 - 权限：`INTERNET`、`REQUEST_INSTALL_PACKAGES`（用于应用内更新安装）
 - 包名：`com.zhixing.timetable`
-- 当前版本：**1.0.1**（versionCode 2）
+- 当前版本：**1.0.2**（versionCode 3）
 
 ## 功能
 
 | 模块 | 说明 |
 | --- | --- |
 | 教务登录 | 自动读取登录页 `csrftoken`、获取 RSA 公钥、加密密码后登录，维持 JSESSIONID 会话 |
+| 多账号 | 登录页快捷账号卡片：点一下账号名即用该账号的学号密码登录教务系统；账号列表按最近使用排序，可移除；「使用其他账号登录」展开表单添加新账号 |
 | 课表抓取 | 登录后读取课表查询页的当前学年学期，POST `xskbcx_cxXsKb.html` 获取 JSON 课表，Jsoup 兜底解析 HTML 表格 |
 | 课表主页 | 周一至周日 × 11 节网格，课程卡片显示课程名/教室/教师，支持上一周/下一周、周次下拉、回到本周 |
 | 下拉刷新 | 携带已保存账号重新登录并拉取课表 |
@@ -28,7 +29,7 @@ App 启动后（已登录状态）会静默请求一次更新清单，侧边栏�
 清单地址（构建时可用 `-PupdateUrl=...` 覆盖，便于本地联调）：
 
 ```
-https://fhss.oss-cn-guangzhou.aliyuncs.com/frh/apk/%E6%9B%B4%E6%96%B0.txt?OSSAccessKeyId=…&Expires=…&Signature=…
+https://fhss.oss-cn-guangzhou.aliyuncs.com/frh/apk/%E6%9B%B4%E6%96%B0.txt
 ```
 
 清单是 UTF-8 纯文本，格式约定：
@@ -51,6 +52,16 @@ https://…/智行课程表-v1.0.2.zip     ← 含 http(s) 的行：安装包地
 - 未授予「安装未知应用」时，先跳系统的该权限设置页，授权后回到 App 再点「立即更新」。
 - 明文 HTTP 仅对 `10.0.2.2 / 127.0.0.1 / localhost` 放通（见 `res/xml/network_security_config.xml`），正式地址必须 HTTPS。
 - 版本号按 1.0.1 → 1.0.2 → 1.0.3 递增；每次发版需同步更新 OSS 上的 `更新.txt`，并把 `versionCode` 加 1。
+
+## 多账号快捷登录
+
+登录页第一屏是「快捷登录」卡片，登录的仍然是教务系统账号（学号 + 密码），不是 App 自己的账号体系：
+
+- 账号存在 `SharedPreferences` 的 `accounts_json`（`SavedAccount(studentId, password, name, className, lastUsed)`），按 `lastUsed` 倒序；
+- 点卡片即 `switchAccount()` 把该账号写回当前登录态并重新走一次登录 → 抓课表；
+- 「移除」只删本地记录，不影响教务系统；
+- 老版本只存过单账号的，首次读取时自动迁移成 1 条记录（姓名/班级取同步时落库的值）；
+- 首次登录新账号成功后会补上姓名与班级，下次直接显示「冯仁海 / 25059040122 · 25中本信管1班」。
 
 ## 学期与作息
 
@@ -115,7 +126,7 @@ gradlew.bat assembleRelease
 > `storePassword=… / keyAlias=xfen / keyPassword=…`；也可用环境变量
 > `XZD_STORE_PASSWORD`、`XZD_KEY_PASSWORD` 代替。
 
-- 交付包：`D:\zm\课程表\智行课程表-v1.0.1.apk`（约 6.9 MB，包名 `com.zhixing.timetable`，versionName 1.0.1 / versionCode 2）
+- 交付包：`D:\zm\课程表\智行课程表-v1.0.2.apk`（包名 `com.zhixing.timetable`，versionName 1.0.2 / versionCode 3）
 - 签名证书 SHA-256：`80fb79f6f3325fea0bc1b04fab44306e0199dde02f062c791146a69cc381979f`（RSA 2048，DN=C=cn）
 
 > 项目路径含中文，已在 `gradle.properties` 打开 `android.overridePathCheck=true`；若移动到纯英文路径可去掉该项。
@@ -123,9 +134,10 @@ gradlew.bat assembleRelease
 ## 使用说明
 
 1. 首次启动输入学号与教务密码，点击「登录并同步课表」。
-2. 同步成功后进入周课表，左右箭头切换周次，点「第 X 周」可直接选周，「今天」回到当前周。
-3. 侧边栏可设置「开学第一周」（用于换算当前周数，默认按学期估算，如 2026-2027 第 1 学期为 2026 年 8 月 31 日）、切换主题、清除缓存、退出登录。
-4. 无网络或教务不可用时，仍显示上一次缓存的课表。
+2. 之后再打开或退出登录，登录页会出现「快捷登录」卡片，点一下账号名即用该账号直接登录教务系统；换账号点「使用其他账号登录」填学号密码即可。
+3. 同步成功后进入周课表，左右箭头切换周次，点「第 X 周」可直接选周，「今天」回到当前周。
+4. 侧边栏可设置「开学第一周」（用于换算当前周数，默认按学期估算，如 2026-2027 第 1 学期为 2026 年 8 月 31 日）、切换主题、清除缓存、退出登录。
+5. 无网络或教务不可用时，仍显示上一次缓存的课表。
 
 ## 单元测试
 

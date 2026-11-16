@@ -102,6 +102,17 @@ class TimetableRepository(
         if (result.semesterName.isNotBlank()) prefs.semesterName = result.semesterName
         prefs.lastSync = System.currentTimeMillis()
 
+        // 多账号：同步成功即写入账号列表，最近登录的排前面
+        prefs.saveAccount(
+            SavedAccount(
+                studentId = username,
+                password = password,
+                name = result.studentName.ifBlank { prefs.findAccount(username)?.name.orEmpty() },
+                className = result.className.ifBlank { prefs.findAccount(username)?.className.orEmpty() },
+                lastUsed = System.currentTimeMillis()
+            )
+        )
+
         if (prefs.semesterStart == 0L) {
             prefs.semesterStart = WeekUtils.estimateSemesterStart(result.semesterName)
                 .atStartOfDay(ZoneId.systemDefault())

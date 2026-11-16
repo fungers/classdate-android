@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zhixing.timetable.BuildConfig
+import com.zhixing.timetable.SavedAccount
 import com.zhixing.timetable.SyncException
 import com.zhixing.timetable.ZhiXingApp
 import com.zhixing.timetable.data.CourseEntity
@@ -57,6 +58,10 @@ data class TimetableUiState(
     val themeMode: Int = 0,
     val message: String? = null,
     val loginError: String? = null,
+    // 多账号
+    val savedAccounts: List<SavedAccount> = emptyList(),
+    /** 正在登录的学号，用于在快捷账号卡片上显示进度 */
+    val loggingAccountId: String? = null,
     // 远程更新
     val updateChecking: Boolean = false,
     val updateInfo: UpdateInfo? = null,
@@ -98,7 +103,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             currentWeek = currentWeek,
             selectedWeek = currentWeek.coerceAtLeast(1),
             lastSyncMillis = prefs.lastSync,
-            themeMode = prefs.themeMode
+            themeMode = prefs.themeMode,
+            savedAccounts = prefs.accounts()
         )
 
         // 数据库变化实时刷新界面
@@ -214,7 +220,14 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         if (syncing) return
         syncing = true
         viewModelScope.launch {
-            _state.update { it.copy(isRefreshing = true, loginError = null, message = null) }
+            _state.update {
+                it.copy(
+                    isRefreshing = true,
+                    loginError = null,
+                    message = null,
+                    loggingAccountId = username
+                )
+            }
             try {
                 val result = repo.sync(username, password)
                 applySyncResult(result)
@@ -222,19 +235,48 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                     it.copy(
                         isLoggedIn = true,
                         isRefreshing = false,
+                        loggingAccountId = null,
+                        savedAccounts = prefs.accounts(),
                         message = "课表已同步，共 ${result.courses.size} 节课"
                     )
                 }
             } catch (e: SyncException) {
-                _state.update { it.copy(isRefreshing = false, loginError = e.message) }
+                _state.update {
+                    it.copy(isRefreshing = false, loggingAccountId = null, loginError = e.message)
+                }
             } catch (e: Exception) {
                 _state.update {
-                    it.copy(isRefreshing = false, loginError = "登录失败：${e.message ?: "未知错误"}")
+                    it.copy(
+                        isRefreshing = false,
+                        loggingAccountId = null,
+                        loginError = "登录失败：${e.message ?: "未知错误"}"
+                    )
                 }
             } finally {
                 syncing = false
             }
         }
+    }
+
+    /** 首页快捷登录：直接用已保存的账号登录教务系统 */
+    fun quickLogin(account: SavedAccount) {
+        if (syncing) return
+        prefs.switchAccount(account)
+        _state.update {
+            it.copy(
+                studentName = account.name,
+                studentNo = account.studentId,
+                className = account.className,
+                savedAccounts = prefs.accounts()
+            )
+        }
+        login(account.studentId, account.password)
+    }
+
+    /** 移除本机保存的账号（不影响当前登录态） */
+    fun removeAccount(studentId: String) {
+        prefs.removeAccount(studentId)
+        _state.update { it.copy(savedAccounts = prefs.accounts()) }
     }
 
     /** 下拉刷新：用已保存的账号重新拉取课表 */
@@ -337,7 +379,9 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 className = "",
                 semesterName = "",
                 loginError = null,
-                message = null
+                message = null,
+                loggingAccountId = null,
+                savedAccounts = prefs.accounts()
             )
         }
     }

@@ -21,14 +21,14 @@ android {
         applicationId = "com.zhixing.timetable"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
         vectorDrawables {
             useSupportLibrary = true
         }
         // 远程更新清单地址（构建时可用 -PupdateUrl=... 覆盖，便于本地测试）
         val updateUrl = (project.findProperty("updateUrl") as String?)
-            ?: "https://fhss.oss-cn-guangzhou.aliyuncs.com/frh/apk/%E6%9B%B4%E6%96%B0.txt?OSSAccessKeyId=LTAI5tBHxDAEchzdRMbiXriE&Expires=1794835887&Signature=2kIfFKHsDFXUQGg7Qmv89iAmONc%3D"
+            ?: "https://fhss.oss-cn-guangzhou.aliyuncs.com/frh/apk/%E6%9B%B4%E6%96%B0.txt"
         buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateUrl\"")
     }
 

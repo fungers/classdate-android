@@ -2,9 +2,20 @@ package com.zhixing.timetable
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** 本机保存的一个教务账号 */
+data class SavedAccount(
+    val studentId: String,
+    val password: String,
+    val name: String = "",
+    val className: String = "",
+    val lastUsed: Long = 0L
+)
 
 /**
- * 轻量本地配置：账号、学期信息、主题、开学日期等。
+ * 轻量本地配置：多账号、学期信息、主题、开学日期等。
  */
 class AppPrefs(context: Context) {
 
@@ -46,10 +57,101 @@ class AppPrefs(context: Context) {
         get() = sp.getLong(KEY_LAST_SYNC, 0L)
         set(value) = sp.edit().putLong(KEY_LAST_SYNC, value).apply()
 
+    /* ------------------------------------------------------------ 多账号 */
+
+    /** 已保存的账号，最近登录的排在前面 */
+    fun accounts(): List<SavedAccount> {
+        val raw = sp.getString(KEY_ACCOUNTS, null) ?: return migrateLegacyAccount()
+        val list = try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = obj.optString("studentId").trim()
+                if (id.isEmpty()) {
+                    null
+                } else {
+                    SavedAccount(
+                        studentId = id,
+                        password = obj.optString("password"),
+                        name = obj.optString("name"),
+                        className = obj.optString("className"),
+                        lastUsed = obj.optLong("lastUsed", 0L)
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        return list.sortedWith(
+            compareByDescending<SavedAccount> { it.lastUsed }.thenByDescending { it.studentId }
+        )
+    }
+
+    fun findAccount(studentId: String): SavedAccount? =
+        accounts().firstOrNull { it.studentId == studentId.trim() }
+
+    /** 新增或更新一个账号（同一学号视为同一个） */
+    fun saveAccount(account: SavedAccount) {
+        val list = accounts().filterNot { it.studentId == account.studentId }.toMutableList()
+        list.add(account)
+        persistAccounts(list)
+    }
+
+    /** 同步成功后补齐姓名、班级 */
+    fun updateAccountProfile(studentId: String, name: String, className: String) {
+        val existing = findAccount(studentId) ?: return
+        saveAccount(
+            existing.copy(
+                name = name.ifBlank { existing.name },
+                className = className.ifBlank { existing.className },
+                lastUsed = System.currentTimeMillis()
+            )
+        )
+    }
+
+    fun removeAccount(studentId: String) {
+        persistAccounts(accounts().filterNot { it.studentId == studentId })
+    }
+
+    /** 切换到指定账号：把账号写入「当前登录」字段 */
+    fun switchAccount(account: SavedAccount) {
+        username = account.studentId
+        password = account.password
+        if (account.name.isNotBlank()) studentName = account.name
+        if (account.className.isNotBlank()) className = account.className
+        saveAccount(account.copy(lastUsed = System.currentTimeMillis()))
+    }
+
+    private fun persistAccounts(list: List<SavedAccount>) {
+        val arr = JSONArray()
+        list.forEach { account ->
+            arr.put(
+                JSONObject().apply {
+                    put("studentId", account.studentId)
+                    put("password", account.password)
+                    put("name", account.name)
+                    put("className", account.className)
+                    put("lastUsed", account.lastUsed)
+                }
+            )
+        }
+        sp.edit().putString(KEY_ACCOUNTS, arr.toString()).apply()
+    }
+
+    /** 老版本只有单个账号，首次运行时迁移成账号列表 */
+    private fun migrateLegacyAccount(): List<SavedAccount> {
+        val id = username.trim()
+        val pwd = password
+        if (id.isEmpty() || pwd.isEmpty()) return emptyList()
+        val account = SavedAccount(id, pwd, studentName, className, System.currentTimeMillis())
+        persistAccounts(listOf(account))
+        return listOf(account)
+    }
+
     /** 是否已保存账号 */
     fun hasCredentials(): Boolean = username.isNotBlank() && password.isNotBlank()
 
-    /** 清除登录态（保留课表缓存与设置） */
+    /** 清除登录态（保留账号列表、课表缓存与设置） */
     fun clearCredentials() {
         sp.edit().remove(KEY_USERNAME).remove(KEY_PASSWORD).apply()
     }
@@ -63,5 +165,6 @@ class AppPrefs(context: Context) {
         const val KEY_SEMESTER_START = "semester_start"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_LAST_SYNC = "last_sync"
+        const val KEY_ACCOUNTS = "accounts_json"
     }
 }
