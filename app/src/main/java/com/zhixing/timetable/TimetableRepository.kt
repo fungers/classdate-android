@@ -28,7 +28,13 @@ class TimetableRepository(
 
     private val client = JwglxtClient()
 
-    fun observeCourses(): Flow<List<CourseEntity>> = dao.observeAll()
+    fun observeCourses(ownerId: String): Flow<List<CourseEntity>> = dao.observeByOwner(ownerId)
+
+    /** 老版本按整表缓存，首次运行时把无归属的记录划给当前账号 */
+    suspend fun adoptLegacyRows() = withContext(Dispatchers.IO) {
+        val current = prefs.username.trim()
+        if (current.isNotEmpty()) dao.adoptLegacyRows(current)
+    }
 
     fun hasCredentials(): Boolean = prefs.hasCredentials()
 
@@ -66,17 +72,18 @@ class TimetableRepository(
         }
 
         withContext(Dispatchers.IO) {
-            saveCourses(result)
+            saveCourses(result, username.trim())
             rememberAccount(username.trim(), password, result)
         }
         return result
     }
 
-    /** 把抓到的课程写入数据库（整表替换） */
-    private suspend fun saveCourses(result: TimetableFetchResult) {
+    /** 把抓到的课程写入数据库（只替换该账号的那一份） */
+    private suspend fun saveCourses(result: TimetableFetchResult, ownerId: String) {
         val entities = result.courses.map { raw ->
             val weeks = WeekUtils.parseWeeks(raw.weeksRaw)
             CourseEntity(
+                ownerId = ownerId,
                 name = raw.name,
                 teacher = raw.teacher,
                 room = raw.room,
@@ -89,7 +96,7 @@ class TimetableRepository(
                 colorKey = "${raw.name}|${raw.teacher}"
             )
         }
-        dao.clear()
+        dao.clearByOwner(ownerId)
         dao.insertAll(entities)
     }
 
@@ -121,9 +128,14 @@ class TimetableRepository(
         }
     }
 
-    /** 清空课表缓存 */
-    suspend fun clearCache() = withContext(Dispatchers.IO) {
-        dao.clear()
+    /** 某个账号是否有本地缓存 */
+    suspend fun hasCache(ownerId: String): Boolean = withContext(Dispatchers.IO) {
+        dao.countByOwner(ownerId) > 0
+    }
+
+    /** 清空某个账号的课表缓存（传空则清全部） */
+    suspend fun clearCache(ownerId: String) = withContext(Dispatchers.IO) {
+        if (ownerId.isBlank()) dao.clearAll() else dao.clearByOwner(ownerId)
     }
 
     /** 退出登录：清会话与账号，保留本地缓存 */

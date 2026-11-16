@@ -1,14 +1,18 @@
 package com.zhixing.timetable.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
  * 课程实体：一条记录对应教务课表里的一个「课程-星期-节次-周次」组合。
+ * [ownerId] 是账号学号，用于把多个账号的课表分开缓存。
  */
-@Entity(tableName = "courses")
+@Entity(tableName = "courses", indices = [Index("ownerId")])
 data class CourseEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** 归属账号的学号 */
+    val ownerId: String = "",
     /** 课程名称，例如「大学英语Ⅲ」 */
     val name: String,
     /** 教师姓名 */

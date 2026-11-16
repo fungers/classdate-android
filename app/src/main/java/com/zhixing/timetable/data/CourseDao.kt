@@ -7,28 +7,36 @@ import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
 /**
- * 课程表数据访问对象。
+ * 课程表数据访问对象。所有查询都按账号（学号）隔离。
  */
 @Dao
 interface CourseDao {
 
-    /** 观察全部课程，数据变化时自动推送 */
-    @Query("SELECT * FROM courses ORDER BY dayOfWeek ASC, startSection ASC")
-    fun observeAll(): Flow<List<CourseEntity>>
+    /** 观察某个账号的课程，数据变化时自动推送 */
+    @Query("SELECT * FROM courses WHERE ownerId = :ownerId ORDER BY dayOfWeek ASC, startSection ASC")
+    fun observeByOwner(ownerId: String): Flow<List<CourseEntity>>
 
-    /** 一次性读取全部课程 */
-    @Query("SELECT * FROM courses ORDER BY dayOfWeek ASC, startSection ASC")
-    suspend fun getAll(): List<CourseEntity>
+    /** 一次性读取某个账号的课程 */
+    @Query("SELECT * FROM courses WHERE ownerId = :ownerId ORDER BY dayOfWeek ASC, startSection ASC")
+    suspend fun getByOwner(ownerId: String): List<CourseEntity>
 
     /** 批量写入（覆盖同主键数据） */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<CourseEntity>)
 
-    /** 清空课程缓存 */
-    @Query("DELETE FROM courses")
-    suspend fun clear()
+    /** 清空某个账号的课程缓存 */
+    @Query("DELETE FROM courses WHERE ownerId = :ownerId")
+    suspend fun clearByOwner(ownerId: String)
 
-    /** 课程条数 */
-    @Query("SELECT COUNT(*) FROM courses")
-    suspend fun count(): Int
+    /** 清空全部账号的课程缓存 */
+    @Query("DELETE FROM courses")
+    suspend fun clearAll()
+
+    /** 某个账号的课程条数 */
+    @Query("SELECT COUNT(*) FROM courses WHERE ownerId = :ownerId")
+    suspend fun countByOwner(ownerId: String): Int
+
+    /** 老数据（ownerId 为空）归到当前账号 */
+    @Query("UPDATE courses SET ownerId = :ownerId WHERE ownerId = ''")
+    suspend fun adoptLegacyRows(ownerId: String)
 }

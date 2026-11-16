@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,6 +61,10 @@ data class TimetableUiState(
     val loginError: String? = null,
     // 多账号
     val savedAccounts: List<SavedAccount> = emptyList(),
+    /** 当前展示课表的账号学号 */
+    val currentAccountId: String = "",
+    /** 正在添加新账号（显示登录页表单） */
+    val addingAccount: Boolean = false,
     /** 正在登录的学号，用于在快捷账号卡片上显示进度 */
     val loggingAccountId: String? = null,
     // 远程更新
@@ -85,6 +90,12 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     /** 防止重复同步 */
     private var syncing = false
 
+    /** 当前同步任务，切换账号时取消，避免旧账号的结果回写界面 */
+    private var syncJob: Job? = null
+
+    /** 当前账号的课表来源（Room 按 ownerId 分开查） */
+    private val accountId = MutableStateFlow(prefs.username.trim())
+
     /** 更新检查/下载任务 */
     private var updateJob: Job? = null
 
@@ -104,12 +115,13 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             selectedWeek = currentWeek.coerceAtLeast(1),
             lastSyncMillis = prefs.lastSync,
             themeMode = prefs.themeMode,
-            savedAccounts = prefs.accounts()
+            savedAccounts = prefs.accounts(),
+            currentAccountId = prefs.username.trim()
         )
 
-        // 数据库变化实时刷新界面
+        // 数据库变化实时刷新界面（只看当前账号那一份）
         viewModelScope.launch {
-            repo.observeCourses().collect { list ->
+            accountId.flatMapLatest { id -> repo.observeCourses(id) }.collect { list ->
                 val items = list.map { it.toItem() }
                 _state.update { state ->
                     val maxWeek = maxOf(
@@ -125,6 +137,9 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
         }
+
+        // 老版本的整表缓存归属到当前账号
+        viewModelScope.launch { repo.adoptLegacyRows() }
 
         // 已保存账号且长时间未同步时，静默刷新一次
         val stale = prefs.lastSync == 0L ||
@@ -219,7 +234,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     fun login(username: String, password: String) {
         if (syncing) return
         syncing = true
-        viewModelScope.launch {
+        syncJob = viewModelScope.launch {
             _state.update {
                 it.copy(
                     isRefreshing = true,
@@ -231,15 +246,20 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val result = repo.sync(username, password)
                 applySyncResult(result)
+                accountId.value = username.trim()
                 _state.update {
                     it.copy(
                         isLoggedIn = true,
+                        addingAccount = false,
                         isRefreshing = false,
                         loggingAccountId = null,
+                        currentAccountId = username.trim(),
                         savedAccounts = prefs.accounts(),
                         message = "课表已同步，共 ${result.courses.size} 节课"
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: SyncException) {
                 _state.update {
                     it.copy(isRefreshing = false, loggingAccountId = null, loginError = e.message)
@@ -258,19 +278,46 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /** 首页快捷登录：直接用已保存的账号登录教务系统 */
-    fun quickLogin(account: SavedAccount) {
-        if (syncing) return
+    /**
+     * 首页切换账号：先把该账号的缓存课表显示出来（瞬时），再后台静默刷新。
+     * 账号本身是教务系统账号，已经登录过一次，切换时不用重新输入密码。
+     */
+    fun switchAccount(account: SavedAccount) {
+        if (account.studentId == _state.value.currentAccountId) return
+        // 取消上一个账号还在跑的同步，避免旧结果回写到新账号界面
+        syncJob?.cancel()
+        syncing = false
+
         prefs.switchAccount(account)
+        accountId.value = account.studentId
         _state.update {
             it.copy(
+                isLoggedIn = true,
+                addingAccount = false,
                 studentName = account.name,
                 studentNo = account.studentId,
                 className = account.className,
-                savedAccounts = prefs.accounts()
+                currentAccountId = account.studentId,
+                savedAccounts = prefs.accounts(),
+                selectedWeek = it.currentWeek.coerceIn(1, it.maxWeek),
+                loginError = null,
+                message = "已切换到 ${account.name.ifBlank { account.studentId }}"
             )
         }
-        login(account.studentId, account.password)
+        // 没有缓存的账号要等首次同步，失败时得让用户看到提示
+        viewModelScope.launch {
+            val cached = repo.hasCache(account.studentId)
+            refresh(silent = cached)
+        }
+    }
+
+    /** 打开登录页添加第二个账号（不退出当前账号） */
+    fun startAddAccount() {
+        _state.update { it.copy(addingAccount = true, loginError = null) }
+    }
+
+    fun cancelAddAccount() {
+        _state.update { it.copy(addingAccount = false, loginError = null) }
     }
 
     /** 移除本机保存的账号（不影响当前登录态） */
@@ -279,11 +326,11 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         _state.update { it.copy(savedAccounts = prefs.accounts()) }
     }
 
-    /** 下拉刷新：用已保存的账号重新拉取课表 */
+    /** 下拉刷新：用当前账号重新拉取课表 */
     fun refresh(silent: Boolean = false) {
         if (syncing || !prefs.hasCredentials()) return
         syncing = true
-        viewModelScope.launch {
+        syncJob = viewModelScope.launch {
             _state.update { it.copy(isRefreshing = true) }
             try {
                 val result = repo.sync(prefs.username, prefs.password)
@@ -324,6 +371,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 studentName = prefs.studentName,
                 studentNo = prefs.username,
                 className = prefs.className,
+                currentAccountId = prefs.username.trim(),
                 currentWeek = currentWeek,
                 selectedWeek = currentWeek.coerceIn(1, maxOf(1, state.maxWeek)),
                 lastSyncMillis = prefs.lastSync
@@ -360,20 +408,26 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         _state.update { it.copy(themeMode = mode) }
     }
 
-    /** 清空本地课表缓存 */
+    /** 清空当前账号的本地课表缓存 */
     fun clearCache() {
         viewModelScope.launch {
-            repo.clearCache()
+            repo.clearCache(prefs.username.trim())
             _state.update { it.copy(message = "课表缓存已清空") }
         }
     }
 
     /** 退出登录 */
     fun logout() {
+        syncJob?.cancel()
+        syncing = false
         repo.logout()
+        accountId.value = ""
         _state.update {
             it.copy(
                 isLoggedIn = false,
+                addingAccount = false,
+                currentAccountId = "",
+                courses = emptyList(),
                 studentName = "",
                 studentNo = "",
                 className = "",

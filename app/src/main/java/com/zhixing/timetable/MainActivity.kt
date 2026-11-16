@@ -50,12 +50,14 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    if (state.isLoggedIn) {
+                    if (state.isLoggedIn && !state.addingAccount) {
                         TimetableScreen(
                             state = state,
                             onSelectWeek = viewModel::selectWeek,
                             onToday = viewModel::goToday,
                             onRefresh = { viewModel.refresh() },
+                            onSwitchAccount = viewModel::switchAccount,
+                            onAddAccount = viewModel::startAddAccount,
                             onSetSemesterStart = viewModel::setSemesterStart,
                             onClearCache = viewModel::clearCache,
                             onLogout = viewModel::logout,
@@ -69,9 +71,10 @@ class MainActivity : ComponentActivity() {
                         LoginScreen(
                             state = state,
                             onLogin = viewModel::login,
-                            onQuickLogin = viewModel::quickLogin,
+                            onQuickLogin = viewModel::switchAccount,
                             onRemoveAccount = viewModel::removeAccount,
-                            onClearError = viewModel::clearLoginError
+                            onClearError = viewModel::clearLoginError,
+                            onCancel = if (state.isLoggedIn) viewModel::cancelAddAccount else null
                         )
                     }
                 }

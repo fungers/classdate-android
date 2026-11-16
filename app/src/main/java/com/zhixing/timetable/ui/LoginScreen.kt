@@ -58,7 +58,8 @@ fun LoginScreen(
     onLogin: (String, String) -> Unit,
     onQuickLogin: (SavedAccount) -> Unit,
     onRemoveAccount: (String) -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    onCancel: (() -> Unit)? = null
 ) {
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -92,6 +93,15 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(64.dp))
+
+            // 从课表页进来添加账号时，给一个回课表的出口
+            if (onCancel != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                    TextButton(onClick = onCancel) {
+                        Text("返回课表", fontSize = 12.sp, color = colors.primary)
+                    }
+                }
+            }
 
             // 应用图标
             Box(
@@ -141,7 +151,7 @@ fun LoginScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "快捷登录",
+                                text = if (onCancel != null) "切换账号" else "快捷登录",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurface

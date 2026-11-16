@@ -28,6 +28,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -72,6 +74,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhixing.timetable.BuildConfig
+import com.zhixing.timetable.SavedAccount
 import com.zhixing.timetable.network.UpdateInfo
 import com.zhixing.timetable.util.WeekUtils
 import com.zhixing.timetable.vm.CourseItem
@@ -95,6 +98,8 @@ fun TimetableScreen(
     onSelectWeek: (Int) -> Unit,
     onToday: () -> Unit,
     onRefresh: () -> Unit,
+    onSwitchAccount: (SavedAccount) -> Unit,
+    onAddAccount: () -> Unit,
     onSetSemesterStart: (LocalDate) -> Unit,
     onClearCache: () -> Unit,
     onLogout: () -> Unit,
@@ -145,7 +150,9 @@ fun TimetableScreen(
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     onSelectWeek = onSelectWeek,
                     onToday = onToday,
-                    onRefresh = onRefresh
+                    onRefresh = onRefresh,
+                    onSwitchAccount = onSwitchAccount,
+                    onAddAccount = onAddAccount
                 )
             }
         ) { innerPadding ->
@@ -195,10 +202,13 @@ private fun TimetableHeader(
     onOpenDrawer: () -> Unit,
     onSelectWeek: (Int) -> Unit,
     onToday: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onSwitchAccount: (SavedAccount) -> Unit,
+    onAddAccount: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     var weekMenuExpanded by remember { mutableStateOf(false) }
+    var accountMenuExpanded by remember { mutableStateOf(false) }
     val startDate = state.semesterStartMillis.toLocalDateOrNull()
 
     Column(
@@ -295,6 +305,117 @@ private fun TimetableHeader(
             TextButton(onClick = onToday) {
                 Text("今天", fontSize = 12.sp, color = colors.primary)
             }
+
+            // 右上角账号头像：点一下就能切到别的账号的课表
+            Box {
+                IconButton(
+                    onClick = { accountMenuExpanded = true },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(colors.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = state.studentName.take(1).ifBlank { "学" },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onPrimaryContainer
+                        )
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = accountMenuExpanded,
+                    onDismissRequest = { accountMenuExpanded = false },
+                    containerColor = colors.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.width(268.dp)
+                ) {
+                    state.savedAccounts.forEach { account ->
+                        val isCurrent = account.studentId == state.currentAccountId
+                        DropdownMenuItem(
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isCurrent) colors.primary.copy(alpha = 0.14f)
+                                                else colors.surfaceVariant
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = account.name.take(1)
+                                                .ifBlank { account.studentId.take(1) },
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isCurrent) colors.primary else colors.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = account.name.ifBlank { account.studentId },
+                                            fontSize = 13.5.sp,
+                                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = colors.onSurface
+                                        )
+                                        Text(
+                                            text = listOf(account.studentId, account.className)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" · "),
+                                            fontSize = 10.sp,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            },
+                            trailingIcon = {
+                                if (isCurrent) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = "当前账号",
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            },
+                            onClick = {
+                                accountMenuExpanded = false
+                                onSwitchAccount(account)
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(color = colors.outlineVariant)
+
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text("添加其他账号", fontSize = 13.sp, color = colors.primary)
+                            }
+                        },
+                        onClick = {
+                            accountMenuExpanded = false
+                            onAddAccount()
+                        }
+                    )
+                }
+            }
+
             IconButton(onClick = onRefresh) {
                 Icon(
                     Icons.Default.Refresh,
