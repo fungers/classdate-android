@@ -1,0 +1,1104 @@
+package com.zhixing.timetable.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zhixing.timetable.BuildConfig
+import com.zhixing.timetable.network.UpdateInfo
+import com.zhixing.timetable.util.WeekUtils
+import com.zhixing.timetable.vm.CourseItem
+import com.zhixing.timetable.vm.TimetableUiState
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlinx.coroutines.launch
+
+private val TIME_COLUMN_WIDTH = 34.dp
+private val SECTION_HEIGHT = 62.dp
+
+/**
+ * 课表主页：顶部周切换 + 网格课表 + 侧边设置抽屉 + 下拉刷新。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimetableScreen(
+    state: TimetableUiState,
+    onSelectWeek: (Int) -> Unit,
+    onToday: () -> Unit,
+    onRefresh: () -> Unit,
+    onSetSemesterStart: (LocalDate) -> Unit,
+    onClearCache: () -> Unit,
+    onLogout: () -> Unit,
+    onThemeChange: (Int) -> Unit,
+    onConsumeMessage: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onStartUpdate: () -> Unit,
+    onDismissUpdate: () -> Unit
+) {
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var detailCourse by remember { mutableStateOf<CourseItem?>(null) }
+
+    LaunchedEffect(state.message) {
+        val message = state.message
+        if (!message.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(message)
+            onConsumeMessage()
+        }
+    }
+
+    // 抽屉打开时，返回键先关抽屉，而不是直接退出 App
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            SettingsDrawer(
+                state = state,
+                onClose = { scope.launch { drawerState.close() } },
+                onSetSemesterStart = onSetSemesterStart,
+                onClearCache = onClearCache,
+                onLogout = onLogout,
+                onThemeChange = onThemeChange,
+                onCheckUpdate = onCheckUpdate
+            )
+        }
+    ) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TimetableHeader(
+                    state = state,
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onSelectWeek = onSelectWeek,
+                    onToday = onToday,
+                    onRefresh = onRefresh
+                )
+            }
+        ) { innerPadding ->
+            PullToRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .navigationBarsPadding()
+            ) {
+                if (state.courses.isEmpty()) {
+                    EmptyTimetable(state, onRefresh)
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        DayHeader(state)
+                        TimetableGrid(state, onCourseClick = { detailCourse = it })
+                    }
+                }
+            }
+        }
+    }
+
+    detailCourse?.let { course ->
+        CourseDetailDialog(course = course, onDismiss = { detailCourse = null })
+    }
+
+    // 发现新版本弹窗（下载中也复用同一个弹窗显示进度）
+    val update = state.updateInfo
+    if (update != null && state.updateDialogVisible) {
+        UpdateDialog(
+            info = update,
+            downloading = state.updateDownloading,
+            progress = state.updateProgress,
+            onStart = onStartUpdate,
+            onDismiss = onDismissUpdate
+        )
+    }
+}
+
+/* ------------------------------------------------------------------ 顶部栏 */
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimetableHeader(
+    state: TimetableUiState,
+    onOpenDrawer: () -> Unit,
+    onSelectWeek: (Int) -> Unit,
+    onToday: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var weekMenuExpanded by remember { mutableStateOf(false) }
+    val startDate = state.semesterStartMillis.toLocalDateOrNull()
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(colors.surface)
+            .statusBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onOpenDrawer) {
+                Icon(Icons.Default.Menu, contentDescription = "设置", tint = colors.onSurface)
+            }
+
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { onSelectWeek(state.selectedWeek - 1) },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "上一周",
+                            tint = colors.onSurfaceVariant
+                        )
+                    }
+
+                    Box {
+                        TextButton(onClick = { weekMenuExpanded = true }) {
+                            Text(
+                                text = "第 ${state.selectedWeek} 周",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = weekMenuExpanded,
+                            onDismissRequest = { weekMenuExpanded = false },
+                            modifier = Modifier.heightIn(max = 380.dp),
+                            containerColor = colors.surface,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            for (week in 1..state.maxWeek) {
+                                DropdownMenuItem(
+                                    modifier = Modifier.height(40.dp),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                                    text = {
+                                        Text(
+                                            text = if (week == state.currentWeek) "第 $week 周（本周）" else "第 $week 周",
+                                            fontSize = 13.sp
+                                        )
+                                    },
+                                    onClick = {
+                                        onSelectWeek(week)
+                                        weekMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { onSelectWeek(state.selectedWeek + 1) },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "下一周",
+                            tint = colors.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Text(
+                    text = listOfNotNull(
+                        state.semesterName.takeIf { it.isNotBlank() },
+                        if (startDate != null) {
+                            WeekUtils.rangeLabel(startDate, state.selectedWeek)
+                        } else {
+                            "未设置开学日期"
+                        }
+                    ).joinToString(" · "),
+                    modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
+                    fontSize = 10.5.sp,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.9f)
+                )
+            }
+
+            TextButton(onClick = onToday) {
+                Text("今天", fontSize = 12.sp, color = colors.primary)
+            }
+            IconButton(onClick = onRefresh) {
+                Icon(
+                    Icons.Default.Refresh,
+                    contentDescription = "刷新",
+                    tint = colors.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------- 星期表头 */
+
+@Composable
+private fun DayHeader(state: TimetableUiState) {
+    val colors = MaterialTheme.colorScheme
+    val startDate = state.semesterStartMillis.toLocalDateOrNull()
+    val today = LocalDate.now()
+
+    Column(Modifier.fillMaxWidth().background(colors.background)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp)
+        ) {
+            Spacer(Modifier.width(TIME_COLUMN_WIDTH))
+            for (day in 1..7) {
+                val isToday = today.dayOfWeek.value == day && state.selectedWeek == state.currentWeek
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = WeekUtils.weekdayShort(day),
+                        fontSize = 12.sp,
+                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isToday) colors.primary else colors.onSurface
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (startDate != null) WeekUtils.dateLabel(startDate, state.selectedWeek, day) else "",
+                        fontSize = 9.sp,
+                        color = if (isToday) colors.primary else colors.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = colors.outlineVariant, thickness = 0.8.dp)
+    }
+}
+
+/* -------------------------------------------------------------- 课表网格 */
+
+@Composable
+private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val scrollState = rememberScrollState()
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val dayWidth: Dp = (maxWidth - TIME_COLUMN_WIDTH) / 7
+            val totalHeight = SECTION_HEIGHT * WeekUtils.TOTAL_SECTIONS
+
+            Row(Modifier.fillMaxWidth().height(totalHeight)) {
+                // 左侧节次列
+                Column(Modifier.width(TIME_COLUMN_WIDTH).fillMaxHeight()) {
+                    for (index in 0 until WeekUtils.TOTAL_SECTIONS) {
+                        Box(
+                            Modifier
+                                .height(SECTION_HEIGHT)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "${index + 1}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.onSurfaceVariant
+                                )
+                                Text(
+                                    text = WeekUtils.sectionStartTimes.getOrElse(index) { "" },
+                                    fontSize = 7.5.sp,
+                                    color = colors.onSurfaceVariant.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
+                        if (index != WeekUtils.TOTAL_SECTIONS - 1) {
+                            HorizontalDivider(
+                                color = colors.outlineVariant.copy(alpha = 0.6f),
+                                thickness = 0.6.dp
+                            )
+                        }
+                    }
+                }
+
+                // 七天课程列
+                for (day in 1..7) {
+                    val isToday = LocalDate.now().dayOfWeek.value == day &&
+                        state.selectedWeek == state.currentWeek
+                    Box(
+                        Modifier
+                            .width(dayWidth)
+                            .fillMaxHeight()
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxHeight()
+                                .width(0.7.dp)
+                                .background(colors.outlineVariant.copy(alpha = 0.7f))
+                        )
+                        if (isToday) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(colors.primary.copy(alpha = 0.035f))
+                            )
+                        }
+
+                        // 节次分隔横线
+                        for (index in 1 until WeekUtils.TOTAL_SECTIONS) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .offset(y = SECTION_HEIGHT * index)
+                                    .height(0.6.dp)
+                                    .background(colors.outlineVariant.copy(alpha = 0.6f))
+                            )
+                        }
+
+                        // 本周课程
+                        val dayCourses = state.courses.filter {
+                            it.dayOfWeek == day && it.weeks.contains(state.selectedWeek)
+                        }
+                        layoutCourses(dayCourses).forEach { layout ->
+                            val top = SECTION_HEIGHT * (layout.course.startSection - 1)
+                            val cardHeight =
+                                SECTION_HEIGHT * (layout.course.endSection - layout.course.startSection + 1)
+                            val laneWidth = dayWidth / layout.laneCount
+                            Box(
+                                Modifier
+                                    .offset(x = laneWidth * layout.lane, y = top)
+                                    .width(laneWidth)
+                                    .height(cardHeight)
+                                    .padding(horizontal = 1.5.dp, vertical = 1.5.dp)
+                            ) {
+                                CourseCard(
+                                    course = layout.course,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onClick = { onCourseClick(layout.course) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** 课程卡片布局结果 */
+private data class LaidOutCourse(val course: CourseItem, val lane: Int, val laneCount: Int)
+
+/**
+ * 计算同一天内课程的泳道，避免重叠卡片互相遮挡。
+ */
+private fun layoutCourses(courses: List<CourseItem>): List<LaidOutCourse> {
+    if (courses.isEmpty()) return emptyList()
+    val sorted = courses.sortedWith(compareBy({ it.startSection }, { -it.endSection }))
+    val clusters = mutableListOf<MutableList<CourseItem>>()
+    for (course in sorted) {
+        val last = clusters.lastOrNull()
+        val lastEnd = last?.maxOfOrNull { it.endSection } ?: 0
+        if (last != null && course.startSection <= lastEnd) {
+            last.add(course)
+        } else {
+            clusters.add(mutableListOf(course))
+        }
+    }
+
+    val result = mutableListOf<LaidOutCourse>()
+    for (cluster in clusters) {
+        val laneEnds = mutableListOf<Int>()
+        val assigned = mutableListOf<Pair<CourseItem, Int>>()
+        for (course in cluster) {
+            var lane = laneEnds.indexOfFirst { it < course.startSection }
+            if (lane == -1) {
+                laneEnds.add(course.endSection)
+                lane = laneEnds.size - 1
+            } else {
+                laneEnds[lane] = course.endSection
+            }
+            assigned.add(course to lane)
+        }
+        val laneCount = laneEnds.size
+        assigned.forEach { (course, lane) ->
+            result.add(LaidOutCourse(course, lane, laneCount))
+        }
+    }
+    return result
+}
+
+/** 单张课程卡片 */
+@Composable
+private fun CourseCard(course: CourseItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val dark = LocalIsDarkTheme.current
+    val colors = MaterialTheme.colorScheme
+    val span = course.endSection - course.startSection + 1
+    val background = courseColor(course.name + course.teacher, dark)
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(background)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 3.dp, vertical = 3.dp)
+    ) {
+        Column {
+            Text(
+                text = course.name,
+                fontSize = 9.5.sp,
+                lineHeight = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+                maxLines = if (span >= 2) 4 else 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = shortRoom(course.room),
+                fontSize = 8.sp,
+                lineHeight = 9.5.sp,
+                color = colors.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (span >= 2 && course.teacher.isNotBlank()) {
+                Text(
+                    text = course.teacher,
+                    fontSize = 8.sp,
+                    lineHeight = 9.5.sp,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.9f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** 去掉教室名前的校区前缀，例如「(罗文)2教105」→「2教105」 */
+private fun shortRoom(room: String): String {
+    val trimmed = room.trim()
+    if (trimmed.isEmpty()) return "未排地点"
+    return trimmed.replace(Regex("^\\([^)]*\\)"), "").ifBlank { trimmed }
+}
+
+/* ---------------------------------------------------------------- 空状态 */
+
+@Composable
+private fun EmptyTimetable(state: TimetableUiState, onRefresh: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(100.dp))
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(colors.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("课", fontSize = 22.sp, color = colors.primary, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            text = "还没有课表数据",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onBackground
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "登录教务系统后，下拉或点击按钮同步本学期课表",
+            fontSize = 12.sp,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        TextButton(onClick = onRefresh) {
+            Text("立即同步", fontSize = 13.sp, color = colors.primary)
+        }
+    }
+}
+
+/* ------------------------------------------------------------ 侧边设置页 */
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsDrawer(
+    state: TimetableUiState,
+    onClose: () -> Unit,
+    onSetSemesterStart: (LocalDate) -> Unit,
+    onClearCache: () -> Unit,
+    onLogout: () -> Unit,
+    onThemeChange: (Int) -> Unit,
+    onCheckUpdate: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+
+    ModalDrawerSheet(
+        drawerContainerColor = colors.surface,
+        modifier = Modifier.width(300.dp)
+    ) {
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+        ) {
+            // 顶部学生信息
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(colors.primary, colors.primary.copy(alpha = 0.82f))
+                        )
+                    )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = state.studentName.take(1).ifBlank { "学" },
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = state.studentName.ifBlank { "未登录" },
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = listOfNotNull(
+                                state.studentNo.takeIf { it.isNotBlank() },
+                                state.className.takeIf { it.isNotBlank() }
+                            ).joinToString(" · ").ifBlank { "登录后可同步课表" },
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+
+            // 概要
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("课程数", fontSize = 10.sp, color = colors.onSurfaceVariant)
+                    Text(
+                        "${state.courses.size}",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface
+                    )
+                }
+                Column {
+                    Text("当前周", fontSize = 10.sp, color = colors.onSurfaceVariant)
+                    Text(
+                        "第 ${state.currentWeek} 周",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface
+                    )
+                }
+                Column {
+                    Text("上次同步", fontSize = 10.sp, color = colors.onSurfaceVariant)
+                    Text(
+                        formatSyncTime(state.lastSyncMillis),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.onSurface
+                    )
+                }
+            }
+
+            HorizontalDivider(color = colors.outlineVariant)
+
+            // 课表设置
+            SectionTitle("课表设置")
+            DrawerItem(
+                title = "开学第一周",
+                subtitle = state.semesterStartMillis.toLocalDateOrNull()?.let { date ->
+                    String.format("%d年%d月%d日（周一）", date.year, date.monthValue, date.dayOfMonth)
+                } ?: "未设置，点击选择开学第一周周一的日期",
+                onClick = { showDatePicker = true }
+            )
+            DrawerItem(
+                title = "学期",
+                subtitle = state.semesterName.ifBlank { "同步课表后自动获取" },
+                onClick = {}
+            )
+
+            // 主题
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Text(
+                    text = "主题",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeChip("跟随系统", state.themeMode == 0) { onThemeChange(0) }
+                    ThemeChip("浅色", state.themeMode == 1) { onThemeChange(1) }
+                    ThemeChip("深色", state.themeMode == 2) { onThemeChange(2) }
+                }
+            }
+
+            HorizontalDivider(color = colors.outlineVariant)
+
+            // 数据
+            SectionTitle("数据")
+            DrawerItem(
+                title = "清除课表缓存",
+                subtitle = "清空本地缓存的课程，重新同步可恢复",
+                onClick = { showClearConfirm = true }
+            )
+
+            HorizontalDivider(color = colors.outlineVariant)
+
+            // 其他
+            SectionTitle("其他")
+            DrawerItem(
+                title = "检查更新",
+                subtitle = when {
+                    state.updateChecking -> "正在检查…"
+                    state.updateDownloading -> "正在下载更新（${state.updateProgress}%）"
+                    else -> "当前版本 v${BuildConfig.VERSION_NAME}"
+                },
+                onClick = onCheckUpdate
+            )
+            DrawerItem(
+                title = "关于智行课程表",
+                subtitle = "版本 ${BuildConfig.VERSION_NAME}",
+                onClick = { showAbout = true }
+            )
+            DrawerItem(
+                title = "退出登录",
+                subtitle = "退出后需重新输入教务账号",
+                onClick = {
+                    onLogout()
+                    onClose()
+                },
+                titleColor = colors.error
+            )
+
+            Spacer(Modifier.height(30.dp))
+        }
+    }
+
+    // 开学日期选择
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = state.semesterStartMillis.takeIf { it > 0L }
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val millis = pickerState.selectedDateMillis
+                    if (millis != null) {
+                        onSetSemesterStart(
+                            Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                        )
+                    }
+                    showDatePicker = false
+                }) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("取消") }
+            }
+        ) {
+            DatePicker(state = pickerState, showModeToggle = false)
+        }
+    }
+
+    // 清除缓存确认
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("清除课表缓存？", fontSize = 16.sp) },
+            text = {
+                Text(
+                    "将删除本地保存的课程数据，下次下拉刷新会重新从教务系统拉取。",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onClearCache()
+                    showClearConfirm = false
+                }) { Text("清除", color = colors.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) { Text("取消") }
+            }
+        )
+    }
+
+    // 关于页
+    if (showAbout) {
+        AboutDialog(onDismiss = { showAbout = false })
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        modifier = Modifier.padding(start = 18.dp, top = 16.dp, bottom = 6.dp),
+        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun DrawerItem(
+    title: String,
+    subtitle: String? = null,
+    onClick: () -> Unit,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = titleColor
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 10.5.sp,
+                    color = colors.onSurfaceVariant
+                )
+            }
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant.copy(alpha = 0.7f)
+        )
+    }
+}
+
+@Composable
+private fun ThemeChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (selected) colors.primary else colors.surfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.5.sp,
+            color = if (selected) colors.onPrimary else colors.onSurfaceVariant
+        )
+    }
+}
+
+/* ------------------------------------------------------------- 课程详情 */
+
+@Composable
+private fun CourseDetailDialog(course: CourseItem, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("知道了") }
+        },
+        title = {
+            Text(
+                text = course.name,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column {
+                DetailRow("教师", course.teacher.ifBlank { "未填写" })
+                DetailRow("教室", course.room.ifBlank { "未排地点" })
+                if (course.campus.isNotBlank()) DetailRow("校区", course.campus)
+                DetailRow(
+                    "时间",
+                    "${WeekUtils.weekdayFull(course.dayOfWeek)} 第${course.startSection}-${course.endSection}节"
+                )
+                DetailRow("周次", course.weeksRaw)
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp)
+    )
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            text = label,
+            modifier = Modifier.width(46.dp),
+            fontSize = 12.sp,
+            color = colors.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            color = colors.onSurface
+        )
+    }
+}
+
+/* ---------------------------------------------------------------- 关于页 */
+
+@Composable
+private fun AboutDialog(onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("知道了") }
+        },
+        title = {
+            Text("关于智行课程表", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        },
+        text = {
+            Column {
+                Text(
+                    "版本 ${BuildConfig.VERSION_NAME}",
+                    fontSize = 12.sp,
+                    color = colors.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "智行课程表是一款本地课表工具，可登录广西职业师范学院教务系统，自动解析并同步个人课表，支持周课表查看、周次切换、离线缓存与浅色/深色主题。",
+                    fontSize = 12.5.sp,
+                    lineHeight = 19.sp,
+                    color = colors.onSurface
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "数据来源",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface
+                )
+                Text(
+                    "jw.gxvnu.edu.cn（正方教务系统）",
+                    fontSize = 12.sp,
+                    color = colors.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "账号密码仅保存在本机，仅用于登录教务系统抓取课表；本应用不含广告、埋点与任何第三方统计。",
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp,
+                    color = colors.onSurfaceVariant
+                )
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp)
+    )
+}
+
+/* ---------------------------------------------------------------- 更新弹窗 */
+
+@Composable
+private fun UpdateDialog(
+    info: UpdateInfo,
+    downloading: Boolean,
+    progress: Int,
+    onStart: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = { if (!downloading) onDismiss() },
+        confirmButton = {
+            TextButton(onClick = onStart, enabled = !downloading) {
+                Text(if (downloading) "下载中…" else "立即更新")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !downloading) { Text("稍后") }
+        },
+        title = {
+            Text(
+                text = "发现新版本 v${info.version}",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "当前版本 v${BuildConfig.VERSION_NAME}",
+                    fontSize = 12.sp,
+                    color = colors.onSurfaceVariant
+                )
+                if (info.notes.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = info.notes,
+                        fontSize = 12.5.sp,
+                        lineHeight = 19.sp,
+                        color = colors.onSurface
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                if (downloading) {
+                    LinearProgressIndicator(
+                        progress = { progress / 100f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = colors.primary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "正在下载 $progress%，完成后会自动打开安装",
+                        fontSize = 11.5.sp,
+                        color = colors.onSurfaceVariant
+                    )
+                } else {
+                    Text(
+                        text = "安装包下载完成后会自动改名为 APK 并跳转系统安装器，请在系统弹窗中确认安装。",
+                        fontSize = 11.5.sp,
+                        lineHeight = 17.sp,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp)
+    )
+}
+
+/* ----------------------------------------------------------------- 工具 */
+
+private fun Long.toLocalDateOrNull(): LocalDate? {
+    if (this <= 0L) return null
+    return Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
+}
+
+private fun formatSyncTime(millis: Long): String {
+    if (millis <= 0L) return "未同步"
+    val date = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
+    return String.format("%d/%d %02d:%02d", date.monthValue, date.dayOfMonth, date.hour, date.minute)
+}
