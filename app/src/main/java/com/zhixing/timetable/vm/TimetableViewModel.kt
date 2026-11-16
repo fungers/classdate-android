@@ -10,6 +10,8 @@ import com.zhixing.timetable.ZhiXingApp
 import com.zhixing.timetable.data.CourseEntity
 import com.zhixing.timetable.network.TimetableFetchResult
 import com.zhixing.timetable.network.UpdateChecker
+import com.zhixing.timetable.util.SectionTime
+import com.zhixing.timetable.util.SectionTimes
 import com.zhixing.timetable.network.UpdateInfo
 import com.zhixing.timetable.update.UpdateInstaller
 import com.zhixing.timetable.util.WeekUtils
@@ -77,7 +79,11 @@ data class TimetableUiState(
     val showSaturday: Boolean = true,
     val showSunday: Boolean = true,
     /** 其他周的课程也用浅色卡片显示 */
-    val showOtherWeek: Boolean = false
+    val showOtherWeek: Boolean = false,
+    /** 各节课的起止时间 */
+    val sectionTimes: List<SectionTime> = SectionTimes.DEFAULT,
+    /** 字体大小倍数（1.0 标准 / 1.1 大 / 1.25 特大） */
+    val fontScale: Float = 1.1f
 ) {
 
     /** 当前需要画出来的星期列（1..7，按设置隐藏周六/周日） */
@@ -135,7 +141,9 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             currentAccountId = prefs.username.trim(),
             showSaturday = prefs.showSaturday,
             showSunday = prefs.showSunday,
-            showOtherWeek = prefs.showOtherWeek
+            showOtherWeek = prefs.showOtherWeek,
+            sectionTimes = prefs.sectionTimes,
+            fontScale = prefs.fontScale
         )
 
         // 数据库变化实时刷新界面（只看当前账号那一份）
@@ -445,6 +453,23 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     fun setShowOtherWeek(enabled: Boolean) {
         prefs.showOtherWeek = enabled
         _state.update { it.copy(showOtherWeek = enabled) }
+    }
+
+    /** 保存用户改过的上课时间 */
+    fun setSectionTimes(times: List<SectionTime>) {
+        val valid = times.filter { SectionTimes.isValid(it.start) && SectionTimes.isValid(it.end) }
+        if (valid.isEmpty()) {
+            _state.update { it.copy(message = "时间格式不对，要写成 08:00 这样") }
+            return
+        }
+        prefs.sectionTimes = valid
+        _state.update { it.copy(sectionTimes = valid, message = "上课时间已更新") }
+    }
+
+    /** 调整整体字体大小 */
+    fun setFontScale(scale: Float) {
+        prefs.fontScale = scale
+        _state.update { it.copy(fontScale = scale) }
     }
 
     /** 清空当前账号的本地课表缓存 */

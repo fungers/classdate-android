@@ -60,6 +60,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhixing.timetable.BuildConfig
+import com.zhixing.timetable.util.SectionTime
+import com.zhixing.timetable.util.SectionTimes
 import com.zhixing.timetable.util.WeekUtils
 import com.zhixing.timetable.vm.TimetableUiState
 import java.time.Instant
@@ -82,6 +84,8 @@ fun SettingsScreen(
     onShowSunday: (Boolean) -> Unit,
     onShowOtherWeek: (Boolean) -> Unit,
     onSetSemesterStart: (LocalDate) -> Unit,
+    onSetSectionTimes: (List<SectionTime>) -> Unit,
+    onFontScaleChange: (Float) -> Unit,
     onClearCache: () -> Unit,
     onCheckUpdate: () -> Unit,
     onLogout: () -> Unit
@@ -90,8 +94,21 @@ fun SettingsScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var showSectionTimes by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onBack)
+
+    if (showSectionTimes) {
+        SectionTimesScreen(
+            times = state.sectionTimes,
+            onBack = { showSectionTimes = false },
+            onSave = { times ->
+                onSetSectionTimes(times)
+                showSectionTimes = false
+            }
+        )
+        return
+    }
 
     Column(
         Modifier
@@ -125,6 +142,8 @@ fun SettingsScreen(
                     SectionLabel("课表外观")
                     SettingsCard {
                         ThemeRow(selected = state.themeMode, onSelect = onThemeChange)
+                        ItemDivider()
+                        FontScaleRow(selected = state.fontScale, onSelect = onFontScaleChange)
                     }
                     Spacer(Modifier.height(16.dp))
 
@@ -173,6 +192,19 @@ fun SettingsScreen(
                             subtitle = state.semesterName.ifBlank { "同步课表后自动获取" },
                             onClick = null,
                             trailing = "第 ${state.currentWeek} 周"
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+
+                    SectionLabel("课表时间")
+                    SettingsCard {
+                        NavRow(
+                            title = "上课时间",
+                            subtitle = state.sectionTimes.firstOrNull()?.let { first ->
+                                "第 1 节 ${SectionTimes.rangeLabel(first)}，共 ${state.sectionTimes.size} 节"
+                            } ?: "点这里逐节修改上下课时间",
+                            onClick = { showSectionTimes = true },
+                            showDivider = false
                         )
                     }
                     Spacer(Modifier.height(16.dp))
@@ -634,8 +666,54 @@ private fun ThemeRow(selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
-/** 这个学期有几门课排在周六/周日，写进副标题提醒一下 */
-private fun weekdayHint(state: TimetableUiState, day: Int): String {
+@Composable
+private fun FontScaleRow(selected: Float, onSelect: (Float) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)) {
+        Text(
+            text = "字体大小",
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.onSurface
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "只放大界面文字，课表格子里的字保持原样，避免课程名换行",
+            fontSize = 10.5.sp,
+            color = colors.onSurfaceVariant
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceVariant)
+                .padding(3.dp)
+        ) {
+            listOf("标准" to 1.0f, "大" to 1.1f, "特大" to 1.25f).forEach { (label, scale) ->
+                val active = selected == scale
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) colors.surface else Color.Transparent)
+                        .clickable { onSelect(scale) }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) colors.primary else colors.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 这个学期有几门课排在周六/周日，写进副标题提醒一下 */private fun weekdayHint(state: TimetableUiState, day: Int): String {
     val count = state.courses.count { it.dayOfWeek == day }
     val dayLabel = "周${WeekUtils.weekdayShort(day)}"
     return when {

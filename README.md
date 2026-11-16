@@ -6,7 +6,7 @@
 - 最低版本：Android 8.0（API 26）
 - 权限：`INTERNET`、`REQUEST_INSTALL_PACKAGES`（用于应用内更新安装）
 - 包名：`com.zhixing.timetable`
-- 当前版本：**1.0.7**（versionCode 8）
+- 当前版本：**1.0.9**（versionCode 10）
 
 ## 功能
 
@@ -35,6 +35,8 @@
 | --- | --- | --- |
 | 预览 | 这样看 | 实时预览卡：按当前设置画出「N 天 × 11 节」的迷你课表，含棋盘格、实色本周课程卡与浅色 ghost 卡，底部文案随「显示非本周课程」切换 |
 | 课表外观 | 主题 | 跟随系统 / 浅色 / 深色 三段式控件 |
+| 课表外观 | 字体大小 | 标准 1.0 / 大 1.1（默认）/ 特大 1.25；只放大界面文字，课表格子字号固定 |
+| 课表时间 | 上课时间 | 进入 `SectionTimesScreen`，逐节改开始/结束时间（24 小时制选择器），可一键恢复默认作息 |
 | 课表外观 | 主题 | 跟随系统 / 浅色 / 深色；课表空白格保持纯白底 + 网格线 |
 | 课表显示 | 显示周六 | 默认开；副标题会统计本学期周六有几门课，并提示关掉后看不到它 |
 | 课表显示 | 显示周日 | 默认开；同上，两列都关掉时课表为 5 天，列宽自动变宽 |
@@ -108,6 +110,25 @@ https://…/智行课程表-v1.0.2.zip     ← 含 http(s) 的行：安装包地
 - 星期表头的「星期」和「日期」两行贴紧（去掉中间 2dp 间隙，行高也压到 13sp/10sp），表头更紧凑；
 - 删掉「浅色方格」开关和棋盘格底纹，课表空白格统一纯白底 + 网格线，深色主题下用 `surface` 色。
 
+### 1.0.9：上课时间可改、字号可调、去掉整列高亮
+
+**上课时间（逐节改）**
+
+- 新增 `util/SectionTimes.kt`：`data class SectionTime(start, end)`、`SectionTimes.DEFAULT`（11 节、每节 40 分钟，与学校作息表一致）、`decode/encode`（存成 `08:00-08:40;…`）、`isValid`（24 小时制正则）、`rangeLabel`。
+- 设置页「课表时间」分区新增一行「上课时间」，点开进入 `ui/SectionTimesScreen.kt`：11 行「第 N 节 + 开始时间 + – + 结束时间」，点时间胶囊弹出 Material3 `TimePicker`（24 小时制），右上角「保存」校验后写回，底部还有「恢复默认作息（每节 40 分钟）」。
+- 课表左侧时间列改成「节次号 / 开始 / 结束」三行，时间列宽 34dp → 38dp；课程格子按节次定位不变，所以改时间只影响左列显示。
+- 选择器用**页面内弹层**（`Box` scrim + `Surface` + `TimePicker`）而不是 `Dialog`：模拟器上 `Dialog` + `TimePicker` 的点击事件会被吞，换成页面内弹层后点击正常。
+
+**去掉「今天」整列高亮**
+
+- 之前今天那一列会铺一层 `primary.copy(alpha = 0.035f)` 的淡蓝底，碰上星期二整列发蓝，跟其他列不一致。该整列底色已移除，全周格子底色统一；今天仍由表头下方那条蓝色短线和蓝色日期标出。
+
+**字体大小（默认调大 + 可调）**
+
+- `AppPrefs` 新增 `fontScale`（key `font_scale`），`FONT_SCALE_DEFAULT = 1.1`，可选 `1.0 / 1.1 / 1.25`；`MainActivity` 在 `Surface` 内用 `CompositionLocalProvider(LocalDensity provides Density(density, fontScale * 设置倍率))` 统一放缩 `sp`，`dp` 布局不受影响。
+- 设置页「课表外观」卡片下新增「字体大小」三段式（标准 / 大 / 特大，默认「大」）。
+- 课表格子没有跟着放大：每列只有约 53dp，字号一变大课程名就折行（试过 1.15 倍，「高等数学」直接断成两行）。所以 `TimetableGrid` 内部把 `fontScale` 拉回 1.0，网格字号保持原样，界面文字（顶栏、设置、抽屉、弹窗）照常放大。
+
 
 ## 多账号与顶部切换
 
@@ -139,6 +160,8 @@ https://…/智行课程表-v1.0.2.zip     ← 含 http(s) 的行：安装包地
 | 4 | 10:30–11:10 | 10 | 19:30–20:10 |
 | 5 | 11:20–12:00 | 11 | 20:20–21:00 |
 | 6 | 14:30–15:10 | | |
+
+这张表是默认值（`SectionTimes.DEFAULT`，每节 40 分钟），实际可以在「设置 → 课表时间 → 上课时间」里逐节改；改完课表左列马上跟着变，课程格子位置不动。
 
 ## 截图
 
@@ -173,8 +196,9 @@ https://…/智行课程表-v1.0.2.zip     ← 含 http(s) 的行：安装包地
 │  ├─ network/                 JwglxtClient、RSA 加密、课表解析器、UpdateChecker（更新清单）
 │  ├─ update/UpdateInstaller.kt 下载更新包 → 改名为 APK → 拉起系统安装器
 │  ├─ util/WeekUtils.kt        周次解析、周数计算、开学日期估算
+│  ├─ util/SectionTimes.kt     各节课起止时间的默认值、编解码与校验
 │  ├─ vm/TimetableViewModel.kt 界面状态与所有业务动作
-│  └─ ui/                      登录页、课表页、设置页（SettingsScreen）、课程详情、主题
+│  └─ ui/                      登录页、课表页、设置页（SettingsScreen）、上课时间页（SectionTimesScreen）、课程详情、主题
 ├─ app/src/test/               周次解析与真实课表 JSON 解析的单元测试
 ├─ app/build.gradle.kts        compileSdk 34 / minSdk 26 / 正式签名配置
 └─ local.properties            Android SDK 路径（本机）
@@ -197,7 +221,7 @@ gradlew.bat assembleRelease
 > `storePassword=… / keyAlias=xfen / keyPassword=…`；也可用环境变量
 > `XZD_STORE_PASSWORD`、`XZD_KEY_PASSWORD` 代替。
 
-- 交付包：`D:\zm\课程表\智行课程表-v1.0.7.apk`（包名 `com.zhixing.timetable`，versionName 1.0.7 / versionCode 8）
+- 交付包：`D:\zm\课程表\智行课程表-v1.0.9.apk`（包名 `com.zhixing.timetable`，versionName 1.0.9 / versionCode 10）
 - 签名证书 SHA-256：`80fb79f6f3325fea0bc1b04fab44306e0199dde02f062c791146a69cc381979f`（RSA 2048，DN=C=cn）
 
 > 项目路径含中文，已在 `gradle.properties` 打开 `android.overridePathCheck=true`；若移动到纯英文路径可去掉该项。

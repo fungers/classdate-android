@@ -59,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,12 +75,15 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhixing.timetable.BuildConfig
 import com.zhixing.timetable.SavedAccount
 import com.zhixing.timetable.network.UpdateInfo
+import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.WeekUtils
 import com.zhixing.timetable.vm.CourseItem
 import com.zhixing.timetable.vm.TimetableUiState
@@ -88,7 +92,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
-private val TIME_COLUMN_WIDTH = 34.dp
+private val TIME_COLUMN_WIDTH = 38.dp
 private val SECTION_HEIGHT = 62.dp
 
 /**
@@ -113,7 +117,9 @@ fun TimetableScreen(
     onDismissUpdate: () -> Unit,
     onShowSaturday: (Boolean) -> Unit,
     onShowSunday: (Boolean) -> Unit,
-    onShowOtherWeek: (Boolean) -> Unit
+    onShowOtherWeek: (Boolean) -> Unit,
+    onSetSectionTimes: (List<SectionTime>) -> Unit,
+    onFontScaleChange: (Float) -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -144,6 +150,8 @@ fun TimetableScreen(
                 onShowSunday = onShowSunday,
                 onShowOtherWeek = onShowOtherWeek,
                 onSetSemesterStart = onSetSemesterStart,
+                onSetSectionTimes = onSetSectionTimes,
+                onFontScaleChange = onFontScaleChange,
                 onClearCache = onClearCache,
                 onCheckUpdate = onCheckUpdate,
                 onLogout = onLogout
@@ -525,12 +533,17 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
     val scrollState = rememberScrollState()
     val days = state.visibleDays
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(colors.surface)
-            .verticalScroll(scrollState)
+    // 格子宽度固定，字号跟着设置放大会让课程名换行，所以网格内使用原始字号
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, 1.0f)
     ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(colors.surface)
+                .verticalScroll(scrollState)
+        ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val dayWidth: Dp = (maxWidth - TIME_COLUMN_WIDTH) / days.size
             val totalHeight = SECTION_HEIGHT * WeekUtils.TOTAL_SECTIONS
@@ -552,10 +565,16 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
                                     fontWeight = FontWeight.Medium,
                                     color = colors.onSurfaceVariant
                                 )
+                                val time = state.sectionTimes.getOrNull(index)
                                 Text(
-                                    text = WeekUtils.sectionStartTimes.getOrElse(index) { "" },
+                                    text = time?.start ?: "",
                                     fontSize = 7.5.sp,
                                     color = colors.onSurfaceVariant.copy(alpha = 0.7f)
+                                )
+                                Text(
+                                    text = time?.end ?: "",
+                                    fontSize = 6.5.sp,
+                                    color = colors.onSurfaceVariant.copy(alpha = 0.5f)
                                 )
                             }
                         }
@@ -570,8 +589,6 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
 
                 // 课程列（列数跟着设置走）
                 for (day in days) {
-                    val isToday = LocalDate.now().dayOfWeek.value == day &&
-                        state.selectedWeek == state.currentWeek
                     Box(
                         Modifier
                             .width(dayWidth)
@@ -583,13 +600,6 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
                                 .width(0.7.dp)
                                 .background(colors.outlineVariant.copy(alpha = 0.7f))
                         )
-                        if (isToday) {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(colors.primary.copy(alpha = 0.035f))
-                            )
-                        }
 
                         // 节次分隔横线
                         for (index in 1 until WeekUtils.TOTAL_SECTIONS) {
@@ -658,6 +668,7 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
     }
 }
 

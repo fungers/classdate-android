@@ -8,11 +8,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zhixing.timetable.ui.LocalIsDarkTheme
@@ -50,6 +53,14 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
+                    // 按用户设置放大字号：只改 sp 的换算，不动 dp 布局
+                    val base = LocalDensity.current
+                    CompositionLocalProvider(
+                        LocalDensity provides Density(
+                            density = base.density,
+                            fontScale = base.fontScale * state.fontScale
+                        )
+                    ) {
                     if (state.isLoggedIn && !state.addingAccount) {
                         TimetableScreen(
                             state = state,
@@ -68,7 +79,9 @@ class MainActivity : ComponentActivity() {
                             onDismissUpdate = viewModel::dismissUpdateDialog,
                             onShowSaturday = viewModel::setShowSaturday,
                             onShowSunday = viewModel::setShowSunday,
-                            onShowOtherWeek = viewModel::setShowOtherWeek
+                            onShowOtherWeek = viewModel::setShowOtherWeek,
+                            onSetSectionTimes = viewModel::setSectionTimes,
+                            onFontScaleChange = viewModel::setFontScale
                         )
                     } else {
                         LoginScreen(
@@ -79,6 +92,7 @@ class MainActivity : ComponentActivity() {
                             onClearError = viewModel::clearLoginError,
                             onCancel = if (state.isLoggedIn) viewModel::cancelAddAccount else null
                         )
+                    }
                     }
                 }
             }

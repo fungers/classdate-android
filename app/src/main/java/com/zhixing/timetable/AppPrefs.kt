@@ -2,6 +2,8 @@ package com.zhixing.timetable
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.zhixing.timetable.util.SectionTime
+import com.zhixing.timetable.util.SectionTimes
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -78,6 +80,16 @@ class AppPrefs(context: Context) {
     var showOtherWeek: Boolean
         get() = sp.getBoolean(KEY_SHOW_OTHER_WEEK, false)
         set(value) = sp.edit().putBoolean(KEY_SHOW_OTHER_WEEK, value).apply()
+
+    /** 各节课的起止时间，默认按学校作息表（每节 40 分钟） */
+    var sectionTimes: List<SectionTime>
+        get() = SectionTimes.decode(sp.getString(KEY_SECTION_TIMES, null))
+        set(value) = sp.edit().putString(KEY_SECTION_TIMES, SectionTimes.encode(value)).apply()
+
+    /** 字体大小倍数：0 标准、1 大（默认）、2 特大 */
+    var fontScale: Float
+        get() = sp.getFloat(KEY_FONT_SCALE, FONT_SCALE_DEFAULT)
+        set(value) = sp.edit().putFloat(KEY_FONT_SCALE, value).apply()
 
     /* ------------------------------------------------------------ 多账号 */
 
@@ -178,7 +190,13 @@ class AppPrefs(context: Context) {
         sp.edit().remove(KEY_USERNAME).remove(KEY_PASSWORD).apply()
     }
 
-    private companion object {
+    companion object {
+        /** 默认就比标准大一点，看着更舒服 */
+        const val FONT_SCALE_DEFAULT = 1.1f
+
+        /** 字体大小可选项 */
+        val FONT_SCALE_OPTIONS = listOf(1.0f, 1.1f, 1.25f)
+
         const val KEY_USERNAME = "username"
         const val KEY_PASSWORD = "password"
         const val KEY_STUDENT_NAME = "student_name"
@@ -191,6 +209,8 @@ class AppPrefs(context: Context) {
         const val KEY_SHOW_SATURDAY = "show_saturday"
         const val KEY_SHOW_SUNDAY = "show_sunday"
         const val KEY_SHOW_OTHER_WEEK = "show_other_week"
+        const val KEY_SECTION_TIMES = "section_times"
+        const val KEY_FONT_SCALE = "font_scale"
         const val KEY_ACCOUNTS = "accounts_json"
     }
 }
