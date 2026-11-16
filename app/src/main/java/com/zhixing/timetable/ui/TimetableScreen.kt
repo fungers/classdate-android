@@ -84,12 +84,14 @@ import com.zhixing.timetable.BuildConfig
 import com.zhixing.timetable.SavedAccount
 import com.zhixing.timetable.network.UpdateInfo
 import com.zhixing.timetable.util.SectionTime
+import com.zhixing.timetable.util.ServerWindow
 import com.zhixing.timetable.util.WeekUtils
 import com.zhixing.timetable.vm.CourseItem
 import com.zhixing.timetable.vm.TimetableUiState
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val TIME_COLUMN_WIDTH = 38.dp
@@ -128,6 +130,15 @@ fun TimetableScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var detailCourse by remember { mutableStateOf<CourseItem?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+
+    // 教务凌晨 0-6 点关服务器：跨过 0 点/6 点时顶部横条要自己出现和消失
+    var serverClosed by remember { mutableStateOf(ServerWindow.isClosed()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            serverClosed = ServerWindow.isClosed()
+        }
+    }
 
     LaunchedEffect(state.message) {
         val message = state.message
@@ -203,9 +214,13 @@ fun TimetableScreen(
                             .navigationBarsPadding()
                     ) {
                         if (state.courses.isEmpty()) {
-                            EmptyTimetable(state, onRefresh)
+                            Column(Modifier.fillMaxSize()) {
+                                if (serverClosed) ServerClosedBanner()
+                                EmptyTimetable(state, onRefresh)
+                            }
                         } else {
                             Column(Modifier.fillMaxSize()) {
+                                if (serverClosed) ServerClosedBanner()
                                 DayHeader(state)
                                 TimetableGrid(state, onCourseClick = { detailCourse = it })
                             }
@@ -1189,6 +1204,32 @@ private fun UpdateDialog(
 }
 
 /* ----------------------------------------------------------------- 工具 */
+
+/**
+ * 凌晨 0-6 点教务关服务器时，课表顶上挂一条提示。
+ * 颜色跟着主题走：浅蓝底 + 主色字，不抢课表的视觉重心。
+ */
+@Composable
+private fun ServerClosedBanner() {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.primary.copy(alpha = 0.10f))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = ServerWindow.CLOSED_BANNER,
+            color = colors.primary,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+    }
+}
+
 
 private fun Long.toLocalDateOrNull(): LocalDate? {
     if (this <= 0L) return null

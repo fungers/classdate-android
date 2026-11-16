@@ -14,6 +14,7 @@ import com.zhixing.timetable.notification.ClassReminder
 import com.zhixing.timetable.notification.ClassReminderScheduler
 import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.SectionTimes
+import com.zhixing.timetable.util.ServerWindow
 import com.zhixing.timetable.network.UpdateInfo
 import com.zhixing.timetable.update.UpdateInstaller
 import com.zhixing.timetable.util.WeekUtils
@@ -282,6 +283,11 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     /** 登录并同步课表 */
     fun login(username: String, password: String) {
         if (syncing) return
+        // 教务凌晨关服务器，登录同样受限，省得拿着账号密码反复试
+        if (ServerWindow.isClosed()) {
+            _state.update { it.copy(loginError = ServerWindow.CLOSED_MESSAGE) }
+            return
+        }
         syncing = true
         syncJob = viewModelScope.launch {
             _state.update {
@@ -378,6 +384,11 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     /** 下拉刷新：用当前账号重新拉取课表 */
     fun refresh(silent: Boolean = false) {
         if (syncing || !prefs.hasCredentials()) return
+        // 凌晨 0-6 点教务关服务器，别让用户在那儿等超时，直接说明情况
+        if (ServerWindow.isClosed()) {
+            _state.update { it.copy(isRefreshing = false, message = ServerWindow.CLOSED_MESSAGE) }
+            return
+        }
         syncing = true
         syncJob = viewModelScope.launch {
             _state.update { it.copy(isRefreshing = true) }
