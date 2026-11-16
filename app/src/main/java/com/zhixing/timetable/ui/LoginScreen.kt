@@ -188,6 +188,19 @@ fun LoginScreen(
                         color = colors.primary
                     )
                 }
+
+                // 快捷登录失败时表单是收起的，错误得在首页也给出来
+                if (!formVisible && !state.loginError.isNullOrBlank()) {
+                    Text(
+                        text = state.loginError,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp)
+                    )
+                }
             }
 
             // 账号密码表单
