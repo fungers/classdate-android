@@ -91,6 +91,11 @@ class AppPrefs(context: Context) {
         get() = sp.getFloat(KEY_FONT_SCALE, FONT_SCALE_DEFAULT)
         set(value) = sp.edit().putFloat(KEY_FONT_SCALE, value).apply()
 
+    /** 上次关掉更新弹窗的日期（yyyy-MM-dd），同一天不再自动弹 */
+    var updatePromptDate: String?
+        get() = sp.getString(KEY_UPDATE_PROMPT_DATE, null)
+        set(value) = sp.edit().putString(KEY_UPDATE_PROMPT_DATE, value).apply()
+
     /* ------------------------------------------------------------ 多账号 */
 
     /** 已保存的账号，最近登录的排在前面 */
@@ -211,6 +216,7 @@ class AppPrefs(context: Context) {
         const val KEY_SHOW_OTHER_WEEK = "show_other_week"
         const val KEY_SECTION_TIMES = "section_times"
         const val KEY_FONT_SCALE = "font_scale"
+        const val KEY_UPDATE_PROMPT_DATE = "update_prompt_date"
         const val KEY_ACCOUNTS = "accounts_json"
     }
 }

@@ -6,7 +6,7 @@
 - 最低版本：Android 8.0（API 26）
 - 权限：`INTERNET`、`REQUEST_INSTALL_PACKAGES`（用于应用内更新安装）
 - 包名：`com.zhixing.timetable`
-- 当前版本：**1.0.9**（versionCode 10）
+- 当前版本：**1.0.10**（versionCode 11）
 
 ## 功能
 
@@ -37,6 +37,7 @@
 | 课表外观 | 主题 | 跟随系统 / 浅色 / 深色 三段式控件 |
 | 课表外观 | 字体大小 | 标准 1.0 / 大 1.1（默认）/ 特大 1.25；只放大界面文字，课表格子字号固定 |
 | 课表时间 | 上课时间 | 进入 `SectionTimesScreen`，逐节改开始/结束时间（24 小时制选择器），可一键恢复默认作息 |
+
 | 课表外观 | 主题 | 跟随系统 / 浅色 / 深色；课表空白格保持纯白底 + 网格线 |
 | 课表显示 | 显示周六 | 默认开；副标题会统计本学期周六有几门课，并提示关掉后看不到它 |
 | 课表显示 | 显示周日 | 默认开；同上，两列都关掉时课表为 5 天，列宽自动变宽 |
@@ -128,6 +129,14 @@ https://…/智行课程表-v1.0.2.zip     ← 含 http(s) 的行：安装包地
 - `AppPrefs` 新增 `fontScale`（key `font_scale`），`FONT_SCALE_DEFAULT = 1.1`，可选 `1.0 / 1.1 / 1.25`；`MainActivity` 在 `Surface` 内用 `CompositionLocalProvider(LocalDensity provides Density(density, fontScale * 设置倍率))` 统一放缩 `sp`，`dp` 布局不受影响。
 - 设置页「课表外观」卡片下新增「字体大小」三段式（标准 / 大 / 特大，默认「大」）。
 - 课表格子没有跟着放大：每列只有约 53dp，字号一变大课程名就折行（试过 1.15 倍，「高等数学」直接断成两行）。所以 `TimetableGrid` 内部把 `fontScale` 拉回 1.0，网格字号保持原样，界面文字（顶栏、设置、抽屉、弹窗）照常放大。
+
+### 1.0.10：时间列紧凑、第 11 节错位、更新弹窗每天一次
+
+- **时间列三行压紧**：节次号 `lineHeight 12sp`、开始/结束两行都用 7.5sp / `lineHeight 8.5sp`，起止时间挨着排；结束时间原来 6.5sp 太小，也统一到 7.5sp。
+- **修第 11 节错位**：时间列每节后面多画了一条 `HorizontalDivider`（0.6dp），11 节累加后比 `SECTION_HEIGHT × 11` 的网格高，底部被裁，第 10 节的 `20:10` 挤进了第 11 节的位置。改成在每格内部 `align(BottomCenter)` 画线，不占高度，时间列与课程列严格对齐。
+- **设置页去掉「这样看」预览卡**：`TimetablePreview` / `PreviewBlock` 一并删除，设置页现在直接从「课表外观」开始。
+- **更新弹窗每天只弹一次**：新增 `AppPrefs.updatePromptDate`（`update_prompt_date`，`yyyy-MM-dd`）。点「稍后」即写入当天日期，之后启动的静默检查直接跳过；手动「检查更新」不受影响，照常查询。
+- **当前周不显示「今天」**：`state.selectedWeek == state.currentWeek` 时该按钮不渲染，翻到别的周才出现。
 
 
 ## 多账号与顶部切换
@@ -221,7 +230,7 @@ gradlew.bat assembleRelease
 > `storePassword=… / keyAlias=xfen / keyPassword=…`；也可用环境变量
 > `XZD_STORE_PASSWORD`、`XZD_KEY_PASSWORD` 代替。
 
-- 交付包：`D:\zm\课程表\智行课程表-v1.0.9.apk`（包名 `com.zhixing.timetable`，versionName 1.0.9 / versionCode 10）
+- 交付包：`D:\zm\课程表\智行课程表-v1.0.10.apk`（包名 `com.zhixing.timetable`，versionName 1.0.10 / versionCode 11）
 - 签名证书 SHA-256：`80fb79f6f3325fea0bc1b04fab44306e0199dde02f062c791146a69cc381979f`（RSA 2048，DN=C=cn）
 
 > 项目路径含中文，已在 `gradle.properties` 打开 `android.overridePathCheck=true`；若移动到纯英文路径可去掉该项。

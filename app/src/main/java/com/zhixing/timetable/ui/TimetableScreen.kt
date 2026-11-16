@@ -334,8 +334,11 @@ private fun TimetableHeader(
                 }
             }
 
-            TextButton(onClick = onToday) {
-                Text("今天", fontSize = 12.sp, color = colors.primary)
+            // 已经在当前周了，「今天」就没必要占位置
+            if (state.selectedWeek != state.currentWeek) {
+                TextButton(onClick = onToday) {
+                    Text("今天", fontSize = 12.sp, color = colors.primary)
+                }
             }
 
             // 右上角账号头像：点一下就能切到别的账号的课表
@@ -549,7 +552,7 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
             val totalHeight = SECTION_HEIGHT * WeekUtils.TOTAL_SECTIONS
 
             Row(Modifier.fillMaxWidth().height(totalHeight)) {
-                // 左侧节次列
+                // 左侧节次列（行高必须严格等于 SECTION_HEIGHT，否则累加起来会把最后一节顶出去）
                 Column(Modifier.width(TIME_COLUMN_WIDTH).fillMaxHeight()) {
                     for (index in 0 until WeekUtils.TOTAL_SECTIONS) {
                         Box(
@@ -562,27 +565,36 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
                                 Text(
                                     text = "${index + 1}",
                                     fontSize = 11.sp,
+                                    lineHeight = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = colors.onSurfaceVariant
                                 )
                                 val time = state.sectionTimes.getOrNull(index)
-                                Text(
-                                    text = time?.start ?: "",
-                                    fontSize = 7.5.sp,
-                                    color = colors.onSurfaceVariant.copy(alpha = 0.7f)
-                                )
-                                Text(
-                                    text = time?.end ?: "",
-                                    fontSize = 6.5.sp,
-                                    color = colors.onSurfaceVariant.copy(alpha = 0.5f)
+                                if (time != null) {
+                                    Text(
+                                        text = time.start,
+                                        fontSize = 7.5.sp,
+                                        lineHeight = 8.5.sp,
+                                        color = colors.onSurfaceVariant.copy(alpha = 0.7f)
+                                    )
+                                    Text(
+                                        text = time.end,
+                                        fontSize = 7.5.sp,
+                                        lineHeight = 8.5.sp,
+                                        color = colors.onSurfaceVariant.copy(alpha = 0.7f)
+                                    )
+                                }
+                            }
+                            if (index != WeekUtils.TOTAL_SECTIONS - 1) {
+                                // 画在格子内部，不额外占高度
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(0.6.dp)
+                                        .background(colors.outlineVariant.copy(alpha = 0.6f))
                                 )
                             }
-                        }
-                        if (index != WeekUtils.TOTAL_SECTIONS - 1) {
-                            HorizontalDivider(
-                                color = colors.outlineVariant.copy(alpha = 0.6f),
-                                thickness = 0.6.dp
-                            )
                         }
                     }
                 }

@@ -186,6 +186,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     /** 检查远程更新；manual=true 时无论结果如何都给提示 */
     fun checkUpdate(manual: Boolean = true) {
         if (_state.value.updateChecking || _state.value.updateDownloading) return
+        // 自动检查：今天已经关掉过一次弹窗，就不再打扰（手动点「检查更新」照常查）
+        if (!manual && prefs.updatePromptDate == todayKey()) return
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
             _state.update { it.copy(updateChecking = true) }
@@ -258,8 +260,13 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun dismissUpdateDialog() {
+        // 今天已经提示过了，同一天别再弹
+        prefs.updatePromptDate = todayKey()
         _state.update { it.copy(updateDialogVisible = false) }
     }
+
+    private fun todayKey(): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
 
     /** 登录并同步课表 */
     fun login(username: String, password: String) {
