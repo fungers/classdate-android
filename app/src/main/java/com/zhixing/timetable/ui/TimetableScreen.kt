@@ -113,8 +113,7 @@ fun TimetableScreen(
     onDismissUpdate: () -> Unit,
     onShowSaturday: (Boolean) -> Unit,
     onShowSunday: (Boolean) -> Unit,
-    onShowOtherWeek: (Boolean) -> Unit,
-    onLightGrid: (Boolean) -> Unit
+    onShowOtherWeek: (Boolean) -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -144,7 +143,6 @@ fun TimetableScreen(
                 onShowSaturday = onShowSaturday,
                 onShowSunday = onShowSunday,
                 onShowOtherWeek = onShowOtherWeek,
-                onLightGrid = onLightGrid,
                 onSetSemesterStart = onSetSemesterStart,
                 onClearCache = onClearCache,
                 onCheckUpdate = onCheckUpdate,
@@ -249,7 +247,6 @@ private fun TimetableHeader(
     val colors = MaterialTheme.colorScheme
     var weekMenuExpanded by remember { mutableStateOf(false) }
     var accountMenuExpanded by remember { mutableStateOf(false) }
-    val startDate = state.semesterStartMillis.toLocalDateOrNull()
 
     Column(
         Modifier
@@ -327,20 +324,6 @@ private fun TimetableHeader(
                         )
                     }
                 }
-
-                Text(
-                    text = listOfNotNull(
-                        state.semesterName.takeIf { it.isNotBlank() },
-                        if (startDate != null) {
-                            WeekUtils.rangeLabel(startDate, state.selectedWeek)
-                        } else {
-                            "未设置开学日期"
-                        }
-                    ).joinToString(" · "),
-                    modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
-                    fontSize = 10.5.sp,
-                    color = colors.onSurfaceVariant.copy(alpha = 0.9f)
-                )
             }
 
             TextButton(onClick = onToday) {
@@ -477,11 +460,11 @@ private fun DayHeader(state: TimetableUiState) {
     val today = LocalDate.now()
     val days = state.visibleDays
 
-    Column(Modifier.fillMaxWidth().background(colors.background)) {
+    Column(Modifier.fillMaxWidth().background(colors.surface)) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp)
+                .padding(vertical = 4.dp)
         ) {
             Spacer(Modifier.width(TIME_COLUMN_WIDTH))
             for (day in days) {
@@ -493,13 +476,14 @@ private fun DayHeader(state: TimetableUiState) {
                     Text(
                         text = WeekUtils.weekdayShort(day),
                         fontSize = 12.sp,
+                        lineHeight = 13.sp,
                         fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
                         color = if (isToday) colors.primary else colors.onSurface
                     )
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (startDate != null) WeekUtils.dateLabel(startDate, state.selectedWeek, day) else "",
                         fontSize = 9.sp,
+                        lineHeight = 10.sp,
                         color = if (isToday) colors.primary else colors.onSurfaceVariant
                     )
                 }
@@ -540,12 +524,11 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
     val dark = LocalIsDarkTheme.current
     val scrollState = rememberScrollState()
     val days = state.visibleDays
-    // 浅色方格底纹：浅色主题用偏蓝的淡底，深色主题用比背景亮一档的表面色
-    val cellTint = if (dark) colors.surfaceVariant.copy(alpha = 0.6f) else Color(0xFFE9F0FB)
 
     Column(
         Modifier
             .fillMaxSize()
+            .background(colors.surface)
             .verticalScroll(scrollState)
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -594,21 +577,6 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
                             .width(dayWidth)
                             .fillMaxHeight()
                     ) {
-                        // 浅色方格底纹（棋盘格），关掉就是纯底色
-                        if (state.lightGrid) {
-                            for (index in 0 until WeekUtils.TOTAL_SECTIONS) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .offset(y = SECTION_HEIGHT * index)
-                                        .height(SECTION_HEIGHT)
-                                        .background(
-                                            if ((index + day) % 2 == 0) cellTint else Color.Transparent
-                                        )
-                                )
-                            }
-                        }
-
                         Box(
                             Modifier
                                 .fillMaxHeight()
@@ -978,7 +946,6 @@ private fun SettingsDrawer(
                 title = "课表外观与显示",
                 subtitle = listOf(
                     "${state.visibleDays.size} 天",
-                    if (state.lightGrid) "浅色方格" else "纯底色",
                     if (state.showOtherWeek) "含其他周课程" else "只看本周"
                 ).joinToString(" · "),
                 onClick = onOpenSettings

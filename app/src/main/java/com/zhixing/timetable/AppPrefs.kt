@@ -79,11 +79,6 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_SHOW_OTHER_WEEK, false)
         set(value) = sp.edit().putBoolean(KEY_SHOW_OTHER_WEEK, value).apply()
 
-    /** 课表空白处是否铺浅色方格底纹 */
-    var lightGrid: Boolean
-        get() = sp.getBoolean(KEY_LIGHT_GRID, true)
-        set(value) = sp.edit().putBoolean(KEY_LIGHT_GRID, value).apply()
-
     /* ------------------------------------------------------------ 多账号 */
 
     /** 已保存的账号，最近登录的排在前面 */
@@ -196,7 +191,6 @@ class AppPrefs(context: Context) {
         const val KEY_SHOW_SATURDAY = "show_saturday"
         const val KEY_SHOW_SUNDAY = "show_sunday"
         const val KEY_SHOW_OTHER_WEEK = "show_other_week"
-        const val KEY_LIGHT_GRID = "light_grid"
         const val KEY_ACCOUNTS = "accounts_json"
     }
 }

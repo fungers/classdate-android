@@ -77,9 +77,7 @@ data class TimetableUiState(
     val showSaturday: Boolean = true,
     val showSunday: Boolean = true,
     /** 其他周的课程也用浅色卡片显示 */
-    val showOtherWeek: Boolean = false,
-    /** 课表空白处铺浅色方格底纹 */
-    val lightGrid: Boolean = true
+    val showOtherWeek: Boolean = false
 ) {
 
     /** 当前需要画出来的星期列（1..7，按设置隐藏周六/周日） */
@@ -137,8 +135,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             currentAccountId = prefs.username.trim(),
             showSaturday = prefs.showSaturday,
             showSunday = prefs.showSunday,
-            showOtherWeek = prefs.showOtherWeek,
-            lightGrid = prefs.lightGrid
+            showOtherWeek = prefs.showOtherWeek
         )
 
         // 数据库变化实时刷新界面（只看当前账号那一份）
@@ -448,11 +445,6 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     fun setShowOtherWeek(enabled: Boolean) {
         prefs.showOtherWeek = enabled
         _state.update { it.copy(showOtherWeek = enabled) }
-    }
-
-    fun setLightGrid(enabled: Boolean) {
-        prefs.lightGrid = enabled
-        _state.update { it.copy(lightGrid = enabled) }
     }
 
     /** 清空当前账号的本地课表缓存 */

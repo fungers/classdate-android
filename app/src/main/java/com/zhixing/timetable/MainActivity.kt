@@ -68,8 +68,7 @@ class MainActivity : ComponentActivity() {
                             onDismissUpdate = viewModel::dismissUpdateDialog,
                             onShowSaturday = viewModel::setShowSaturday,
                             onShowSunday = viewModel::setShowSunday,
-                            onShowOtherWeek = viewModel::setShowOtherWeek,
-                            onLightGrid = viewModel::setLightGrid
+                            onShowOtherWeek = viewModel::setShowOtherWeek
                         )
                     } else {
                         LoginScreen(

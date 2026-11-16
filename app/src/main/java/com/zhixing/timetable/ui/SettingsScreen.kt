@@ -81,7 +81,6 @@ fun SettingsScreen(
     onShowSaturday: (Boolean) -> Unit,
     onShowSunday: (Boolean) -> Unit,
     onShowOtherWeek: (Boolean) -> Unit,
-    onLightGrid: (Boolean) -> Unit,
     onSetSemesterStart: (LocalDate) -> Unit,
     onClearCache: () -> Unit,
     onCheckUpdate: () -> Unit,
@@ -126,14 +125,6 @@ fun SettingsScreen(
                     SectionLabel("课表外观")
                     SettingsCard {
                         ThemeRow(selected = state.themeMode, onSelect = onThemeChange)
-                        ItemDivider()
-                        SwitchRow(
-                            title = "浅色方格",
-                            subtitle = "课表空白处铺一层浅色方格底纹，关掉就是纯底色",
-                            checked = state.lightGrid,
-                            onCheckedChange = onLightGrid,
-                            showDivider = false
-                        )
                     }
                     Spacer(Modifier.height(16.dp))
 
@@ -338,7 +329,6 @@ private fun TimetablePreview(state: TimetableUiState) {
     val days = state.visibleDays
     val rows = 4
     val rowHeight = 16.dp
-    val cellTint = if (dark) colors.surfaceVariant.copy(alpha = 0.55f) else Color(0xFFE7EFFB)
 
     Column(
         Modifier
@@ -378,22 +368,6 @@ private fun TimetablePreview(state: TimetableUiState) {
         Row(Modifier.fillMaxWidth().height(rowHeight * rows)) {
             days.forEachIndexed { index, _ ->
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    // 方格底纹
-                    for (r in 0 until rows) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .offset(y = rowHeight * r)
-                                .height(rowHeight)
-                                .padding(0.5.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(
-                                    if (state.lightGrid && (index + r) % 2 == 0) cellTint
-                                    else Color.Transparent
-                                )
-                        )
-                    }
-
                     // 本周课程：实色卡片
                     if (index == 0) {
                         PreviewBlock(
