@@ -45,21 +45,7 @@ class MainActivity : ComponentActivity() {
             val viewModel: TimetableViewModel = viewModel()
             val state by viewModel.state.collectAsState()
 
-            // Android 13+ 发通知要运行时权限，第一次打开时申请一下；系统只弹一次，拒绝也不影响用
-            val context = LocalContext.current
-            val notificationPermission = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { }
-            LaunchedEffect(Unit) {
-                if (Build.VERSION.SDK_INT >= 33 &&
-                    ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
+            // 通知权限不在启动时索要：等用户在设置里打开「上课提醒」再申请
 
             ZhiXingTheme(themeMode = state.themeMode) {
                 // 让状态栏/导航栏图标跟随 App 主题（深色时用浅色图标）

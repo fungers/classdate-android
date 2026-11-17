@@ -234,10 +234,19 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /** 下载更新包 → 改名 APK → 拉起系统安装器 */
+    /** 先要安装权限 → 下载更新包 → 改名 APK → 拉起系统安装器 */
     fun startUpdate() {
         val info = _state.value.updateInfo ?: return
         if (_state.value.updateDownloading) return
+        // 没「安装未知应用」权限就先跳授权页，权限拿到了再回来点，别先下大包
+        if (!UpdateInstaller.ensureInstallPermission(getApplication())) {
+            _state.update {
+                it.copy(
+                    message = "先允许本应用「安装未知应用」，回来再点更新就开始下载"
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(updateDownloading = true, updateProgress = 0) }
             try {
@@ -381,7 +390,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         _state.update { it.copy(savedAccounts = prefs.accounts()) }
     }
 
-    /** 下拉刷新：用当前账号重新拉取课表 */
+    /** 刷新：用当前账号重新拉取课表 */
     fun refresh(silent: Boolean = false) {
         if (syncing || !prefs.hasCredentials()) return
         // 凌晨 0-6 点教务关服务器，别让用户在那儿等超时，直接说明情况

@@ -1,6 +1,13 @@
 package com.zhixing.timetable.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.foundation.BorderStroke
@@ -99,6 +106,32 @@ fun SettingsScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
+    // 通知权限改成「用到才要」：打开提醒开关、或点测试通知时才申请，不打扰刚进 App 的人
+    fun hasNotificationPermission(): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+
+    val reminderPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onReminderChange(true)
+        } else {
+            Toast.makeText(context, "没给通知权限，上课提醒开不起来", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val testPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onTestNotification()
+        } else {
+            Toast.makeText(context, "没给通知权限，测试通知发不出来", Toast.LENGTH_SHORT).show()
+        }
+    }
     // 每次都现查，用户从系统设置返回后能立刻看到新状态
     val capsuleStatus = ClassReminder.liveUpdateStatus(context)
     var showDatePicker by remember { mutableStateOf(false) }
@@ -235,7 +268,15 @@ fun SettingsScreen(
                                 "关掉后不再提醒，课表照常看"
                             },
                             checked = state.reminderEnabled,
-                            onCheckedChange = onReminderChange
+                            onCheckedChange = { checked ->
+                                when {
+                                    !checked -> onReminderChange(false)
+                                    hasNotificationPermission() -> onReminderChange(true)
+                                    else -> reminderPermission.launch(
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    )
+                                }
+                            }
                         )
                         NavRow(
                             title = "胶囊通知",
@@ -246,7 +287,13 @@ fun SettingsScreen(
                         NavRow(
                             title = "测试通知",
                             subtitle = "马上弹一条，检查通知权限和胶囊样式",
-                            onClick = onTestNotification,
+                            onClick = {
+                                if (hasNotificationPermission()) {
+                                    onTestNotification()
+                                } else {
+                                    testPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
                             showDivider = false
                         )
                     }
@@ -256,7 +303,7 @@ fun SettingsScreen(
                     SettingsCard {
                         NavRow(
                             title = "清除课表缓存",
-                            subtitle = "清空本机缓存的课程，下拉刷新可重新同步",
+                            subtitle = "清空本机缓存的课程，点右上角刷新可重新同步",
                             onClick = { showClearConfirm = true }
                         )
                         ItemDivider()
@@ -327,7 +374,7 @@ fun SettingsScreen(
             title = { Text("清除课表缓存？", fontSize = 16.sp) },
             text = {
                 Text(
-                    "将删除本机保存的课程数据，下次下拉刷新会重新从教务系统拉取。",
+                    "将删除本机保存的课程数据，之后点右上角刷新会重新从教务系统拉取。",
                     fontSize = 13.sp
                 )
             },

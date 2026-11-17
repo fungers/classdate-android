@@ -43,8 +43,11 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
@@ -64,7 +67,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -106,7 +108,7 @@ private val TIME_COLUMN_WIDTH = 38.dp
 private val SECTION_HEIGHT = 62.dp
 
 /**
- * 课表主页：顶部周切换 + 网格课表 + 侧边设置抽屉 + 下拉刷新。
+ * 课表主页：顶部日期与周次 + 网格课表 + 侧边设置抽屉。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -208,7 +210,6 @@ fun TimetableScreen(
                             TimetableHeader(
                                 state = state,
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
-                                onSelectWeek = onSelectWeek,
                                 onToday = onToday,
                                 onRefresh = onRefresh,
                                 onSwitchAccount = onSwitchAccount,
@@ -216,9 +217,8 @@ fun TimetableScreen(
                             )
                         }
                     ) { innerPadding ->
-                    PullToRefreshBox(
-                        isRefreshing = state.isRefreshing,
-                        onRefresh = onRefresh,
+                    // 不再用下拉刷新：同步统一走右上角的刷新按钮，避免和左右滑切周抢手势
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .windowInsetsPadding(
@@ -314,15 +314,20 @@ fun TimetableScreen(
 private fun TimetableHeader(
     state: TimetableUiState,
     onOpenDrawer: () -> Unit,
-    onSelectWeek: (Int) -> Unit,
     onToday: () -> Unit,
     onRefresh: () -> Unit,
     onSwitchAccount: (SavedAccount) -> Unit,
     onAddAccount: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    var weekMenuExpanded by remember { mutableStateOf(false) }
     var accountMenuExpanded by remember { mutableStateOf(false) }
+    val todayDate = LocalDate.now()
+    val todayLabel = String.format(
+        "%d/%02d/%02d",
+        todayDate.year,
+        todayDate.monthValue,
+        todayDate.dayOfMonth
+    )
 
     Column(
         Modifier
@@ -334,78 +339,43 @@ private fun TimetableHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(start = 18.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onOpenDrawer) {
-                Icon(Icons.Default.Menu, contentDescription = "设置", tint = colors.onSurface)
-            }
-
             Column(Modifier.weight(1f)) {
+                Text(
+                    text = todayLabel,
+                    fontSize = 21.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface
+                )
+                Spacer(Modifier.height(3.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { onSelectWeek(state.selectedWeek - 1) },
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "上一周",
-                            tint = colors.onSurfaceVariant
+                    Text(
+                        text = "第 ${state.selectedWeek} 周",
+                        fontSize = 11.5.sp,
+                        color = colors.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    if (state.selectedWeek != state.currentWeek) {
+                        // 点这一行就回到本周，比单独挂一个「今天」按钮省地方
+                        Text(
+                            text = "当前为第 ${state.currentWeek} 周",
+                            fontSize = 11.5.sp,
+                            color = colors.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onToday)
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "本周",
+                            fontSize = 11.5.sp,
+                            color = colors.onSurfaceVariant.copy(alpha = 0.75f)
                         )
                     }
-
-                    Box {
-                        TextButton(onClick = { weekMenuExpanded = true }) {
-                            Text(
-                                text = "第 ${state.selectedWeek} 周",
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onSurface
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = weekMenuExpanded,
-                            onDismissRequest = { weekMenuExpanded = false },
-                            modifier = Modifier.heightIn(max = 380.dp),
-                            containerColor = colors.surface,
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            for (week in 1..state.maxWeek) {
-                                DropdownMenuItem(
-                                    modifier = Modifier.height(40.dp),
-                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
-                                    text = {
-                                        Text(
-                                            text = if (week == state.currentWeek) "第 $week 周（本周）" else "第 $week 周",
-                                            fontSize = 13.sp
-                                        )
-                                    },
-                                    onClick = {
-                                        onSelectWeek(week)
-                                        weekMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { onSelectWeek(state.selectedWeek + 1) },
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "下一周",
-                            tint = colors.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            // 已经在当前周了，「今天」就没必要占位置
-            if (state.selectedWeek != state.currentWeek) {
-                TextButton(onClick = onToday) {
-                    Text("今天", fontSize = 12.sp, color = colors.primary)
                 }
             }
 
@@ -519,12 +489,28 @@ private fun TimetableHeader(
                 }
             }
 
-            IconButton(onClick = onRefresh) {
-                Icon(
-                    Icons.Default.Refresh,
-                    contentDescription = "刷新",
-                    tint = colors.onSurfaceVariant
-                )
+            // 刷新：放在右上角，同步的时候转圈
+            if (state.isRefreshing) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.primary
+                    )
+                }
+            } else {
+                IconButton(onClick = onRefresh, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "刷新",
+                        tint = colors.onSurfaceVariant
+                    )
+                }
+            }
+
+            // 抽屉入口挪到右上角最后一位，左边留给日期
+            IconButton(onClick = onOpenDrawer, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.Default.Menu, contentDescription = "侧边栏", tint = colors.onSurface)
             }
         }
     }
@@ -1009,6 +995,20 @@ private fun SettingsDrawer(
                         )
                     )
             ) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 4.dp, end = 4.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "关闭侧边栏",
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -1050,11 +1050,14 @@ private fun SettingsDrawer(
                 }
             }
 
-            // 概要
+            // 概要：做成一张浅色卡片，跟下面的分组卡片对齐
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    .padding(horizontal = 12.dp, vertical = 14.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.surfaceVariant.copy(alpha = 0.45f))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
@@ -1090,51 +1093,87 @@ private fun SettingsDrawer(
 
             // 课表设置
             SectionTitle("课表")
-            DrawerItem(
-                title = "课表外观与显示",
-                subtitle = listOf(
-                    "${state.visibleDays.size} 天",
-                    if (state.showOtherWeek) "含其他周课程" else "只看本周"
-                ).joinToString(" · "),
-                onClick = onOpenSettings
-            )
-            DrawerItem(
-                title = "开学第一周",
-                subtitle = state.semesterStartMillis.toLocalDateOrNull()?.let { date ->
-                    String.format("%d年%d月%d日（周一）", date.year, date.monthValue, date.dayOfMonth)
-                } ?: "未设置，进入设置选择日期",
-                onClick = onOpenSettings
-            )
-
-            HorizontalDivider(color = colors.outlineVariant)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.surfaceVariant.copy(alpha = 0.45f))
+            ) {
+                DrawerItem(
+                    title = "课表外观与显示",
+                    subtitle = listOf(
+                        "${state.visibleDays.size} 天",
+                        if (state.showOtherWeek) "含其他周课程" else "只看本周"
+                    ).joinToString(" · "),
+                    icon = Icons.Default.Settings,
+                    onClick = onOpenSettings
+                )
+                DrawerDivider()
+                DrawerItem(
+                    title = "开学第一周",
+                    subtitle = state.semesterStartMillis.toLocalDateOrNull()?.let { date ->
+                        String.format("%d年%d月%d日（周一）", date.year, date.monthValue, date.dayOfMonth)
+                    } ?: "未设置，进入设置选择日期",
+                    icon = Icons.Default.DateRange,
+                    onClick = onOpenSettings
+                )
+            }
 
             // 其他
             SectionTitle("其他")
-            DrawerItem(
-                title = "检查更新",
-                subtitle = when {
-                    state.updateChecking -> "正在检查…"
-                    state.updateDownloading -> "正在下载更新（${state.updateProgress}%）"
-                    else -> "当前版本 v${BuildConfig.VERSION_NAME}"
-                },
-                onClick = {
-                    onClose()
-                    onCheckUpdate()
-                }
-            )
-            DrawerItem(
-                title = "退出登录",
-                subtitle = "退出后需重新输入教务账号",
-                onClick = {
-                    onLogout()
-                    onClose()
-                },
-                titleColor = colors.error
-            )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.surfaceVariant.copy(alpha = 0.45f))
+            ) {
+                DrawerItem(
+                    title = "检查更新",
+                    subtitle = when {
+                        state.updateChecking -> "正在检查…"
+                        state.updateDownloading -> "正在下载更新（${state.updateProgress}%）"
+                        else -> "当前版本 v${BuildConfig.VERSION_NAME}"
+                    },
+                    icon = Icons.Default.Refresh,
+                    onClick = {
+                        onClose()
+                        onCheckUpdate()
+                    }
+                )
+                DrawerDivider()
+                DrawerItem(
+                    title = "退出登录",
+                    subtitle = "退出后需重新输入教务账号",
+                    onClick = {
+                        onLogout()
+                        onClose()
+                    },
+                    titleColor = colors.error
+                )
+            }
 
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(22.dp))
+            Text(
+                text = "智行课程表 v${BuildConfig.VERSION_NAME}",
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                fontSize = 10.sp,
+                color = colors.onSurfaceVariant.copy(alpha = 0.55f)
+            )
+            Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+@Composable
+private fun DrawerDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        thickness = 0.7.dp
+    )
 }
 
 @Composable
@@ -1151,6 +1190,7 @@ private fun SectionTitle(text: String) {
 private fun DrawerItem(
     title: String,
     subtitle: String? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit,
     titleColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
@@ -1158,11 +1198,19 @@ private fun DrawerItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,

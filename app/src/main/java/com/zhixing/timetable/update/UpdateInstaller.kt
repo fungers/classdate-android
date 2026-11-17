@@ -162,10 +162,10 @@ object UpdateInstaller {
     }
 
     /**
-     * 拉起系统安装界面。
-     * 返回 false 表示没有「安装未知来源应用」权限，已跳到系统设置页。
+     * 检查「安装未知应用」权限；没有就顺手跳到授权页并返回 false。
+     * 下载前先调一次，免得下完 70MB 才发现没权限、还得回来重下。
      */
-    fun install(context: Context, apkFile: File): Boolean {
+    fun ensureInstallPermission(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
@@ -176,6 +176,15 @@ object UpdateInstaller {
             context.startActivity(intent)
             return false
         }
+        return true
+    }
+
+    /**
+     * 拉起系统安装界面。
+     * 返回 false 表示没有「安装未知来源应用」权限，已跳到系统设置页。
+     */
+    fun install(context: Context, apkFile: File): Boolean {
+        if (!ensureInstallPermission(context)) return false
 
         val uri = FileProvider.getUriForFile(
             context,
