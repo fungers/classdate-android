@@ -210,6 +210,7 @@ fun TimetableScreen(
                             TimetableHeader(
                                 state = state,
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onSelectWeek = onSelectWeek,
                                 onToday = onToday,
                                 onRefresh = onRefresh,
                                 onSwitchAccount = onSwitchAccount,
@@ -314,20 +315,15 @@ fun TimetableScreen(
 private fun TimetableHeader(
     state: TimetableUiState,
     onOpenDrawer: () -> Unit,
+    onSelectWeek: (Int) -> Unit,
     onToday: () -> Unit,
     onRefresh: () -> Unit,
     onSwitchAccount: (SavedAccount) -> Unit,
     onAddAccount: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    var weekMenuExpanded by remember { mutableStateOf(false) }
     var accountMenuExpanded by remember { mutableStateOf(false) }
-    val todayDate = LocalDate.now()
-    val todayLabel = String.format(
-        "%d/%02d/%02d",
-        todayDate.year,
-        todayDate.monthValue,
-        todayDate.dayOfMonth
-    )
 
     Column(
         Modifier
@@ -339,43 +335,71 @@ private fun TimetableHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .padding(start = 18.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = onOpenDrawer) {
+                Icon(Icons.Default.Menu, contentDescription = "设置", tint = colors.onSurface)
+            }
+
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = todayLabel,
-                    fontSize = 21.sp,
-                    lineHeight = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface
-                )
-                Spacer(Modifier.height(3.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Box {
                     Text(
                         text = "第 ${state.selectedWeek} 周",
-                        fontSize = 11.5.sp,
-                        color = colors.onSurfaceVariant
+                        fontSize = 17.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { weekMenuExpanded = true }
+                            .padding(horizontal = 10.dp)
                     )
-                    Spacer(Modifier.width(10.dp))
-                    if (state.selectedWeek != state.currentWeek) {
-                        // 点这一行就回到本周，比单独挂一个「今天」按钮省地方
-                        Text(
-                            text = "当前为第 ${state.currentWeek} 周",
-                            fontSize = 11.5.sp,
-                            color = colors.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onToday)
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    } else {
-                        Text(
-                            text = "本周",
-                            fontSize = 11.5.sp,
-                            color = colors.onSurfaceVariant.copy(alpha = 0.75f)
-                        )
+                    DropdownMenu(
+                        expanded = weekMenuExpanded,
+                        onDismissRequest = { weekMenuExpanded = false },
+                        modifier = Modifier.heightIn(max = 380.dp),
+                        containerColor = colors.surface,
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        for (week in 1..state.maxWeek) {
+                            DropdownMenuItem(
+                                modifier = Modifier.height(40.dp),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                                text = {
+                                    Text(
+                                        text = if (week == state.currentWeek) "第 $week 周（本周）" else "第 $week 周",
+                                        fontSize = 13.sp
+                                    )
+                                },
+                                onClick = {
+                                    onSelectWeek(week)
+                                    weekMenuExpanded = false
+                                }
+                            )
+                        }
                     }
+                }
+
+                val todayDate = LocalDate.now()
+                Text(
+                    text = String.format(
+                        "%d/%02d/%02d",
+                        todayDate.year,
+                        todayDate.monthValue,
+                        todayDate.dayOfMonth
+                    ),
+                    modifier = Modifier.padding(start = 10.dp, top = 1.dp),
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.8f)
+                )
+            }
+
+            // 已经在当前周了，「今天」就没必要占位置
+            if (state.selectedWeek != state.currentWeek) {
+                TextButton(onClick = onToday) {
+                    Text("今天", fontSize = 12.sp, color = colors.primary)
                 }
             }
 
@@ -489,7 +513,7 @@ private fun TimetableHeader(
                 }
             }
 
-            // 刷新：放在右上角，同步的时候转圈
+            // 刷新：点击后原地转圈，别只是图标一动不动
             if (state.isRefreshing) {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(
@@ -506,11 +530,6 @@ private fun TimetableHeader(
                         tint = colors.onSurfaceVariant
                     )
                 }
-            }
-
-            // 抽屉入口挪到右上角最后一位，左边留给日期
-            IconButton(onClick = onOpenDrawer, modifier = Modifier.size(44.dp)) {
-                Icon(Icons.Default.Menu, contentDescription = "侧边栏", tint = colors.onSurface)
             }
         }
     }
