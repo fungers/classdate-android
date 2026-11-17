@@ -1,5 +1,8 @@
 package com.zhixing.timetable.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +37,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +77,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -89,6 +94,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Density
@@ -143,6 +149,8 @@ fun TimetableScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var detailCourse by remember { mutableStateOf<CourseItem?>(null) }
+    // 每点一次就换一次 key，弹层一定是全新打开的，不会因为同一门课状态没变而不显示
+    var detailToken by remember { mutableStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     // 0 = 课表页，1 = 设置页全屏。系统侧滑返回时这个值直接跟着手指走，
     // 所以设置页是「跟手」退出的，不是播一段固定动画。
@@ -237,7 +245,10 @@ fun TimetableScreen(
                         } else {
                             WeekPager(
                                 state = state,
-                                onCourseClick = { detailCourse = it },
+                                onCourseClick = {
+                                    detailCourse = it
+                                    detailToken++
+                                },
                                 onSelectWeek = onSelectWeek
                             )
                         }
@@ -296,11 +307,13 @@ fun TimetableScreen(
     }
 
     detailCourse?.let { course ->
-        CourseDetailSheet(
-            course = course,
-            sectionTimes = state.sectionTimes,
-            onDismiss = { detailCourse = null }
-        )
+        key(detailToken) {
+            CourseDetailSheet(
+                course = course,
+                sectionTimes = state.sectionTimes,
+                onDismiss = { detailCourse = null }
+            )
+        }
     }
 
     // 发现新版本弹窗（下载中也复用同一个弹窗显示进度）
@@ -888,7 +901,7 @@ private fun CourseCard(
     }
     val nameColor = if (ghost) colors.onSurfaceVariant else colors.onSurface
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(background)
@@ -906,6 +919,16 @@ private fun CourseCard(
             .clickable(onClick = onClick)
             .padding(horizontal = 3.dp, vertical = 3.dp)
     ) {
+        // 卡片有多高就给课程名留多少行，教室和老师先占位，剩下的全给课程名
+        val density = LocalDensity.current
+        val nameLine = with(density) { 11.5.sp.toDp() }
+        val roomLine = with(density) { 9.5.sp.toDp() }
+        val teacherReserved =
+            if (span >= 2 && course.teacher.isNotBlank()) roomLine else 0.dp
+        val nameLines = ((maxHeight - 2.dp - roomLine * 2 - teacherReserved) / nameLine)
+            .toInt()
+            .coerceIn(2, 14)
+
         Column {
             Text(
                 text = course.name,
@@ -913,7 +936,7 @@ private fun CourseCard(
                 lineHeight = 11.5.sp,
                 fontWeight = if (ghost) FontWeight.Medium else FontWeight.SemiBold,
                 color = nameColor,
-                maxLines = if (span >= 2) 4 else 2,
+                maxLines = nameLines,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(2.dp))
@@ -1272,6 +1295,23 @@ private fun CourseDetailSheet(
 ) {
     val colors = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+    var copiedText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(copiedText) {
+        if (copiedText != null) {
+            kotlinx.coroutines.delay(1600)
+            copiedText = null
+        }
+    }
+    // 打开就展开，避免弹层停在半高状态
+    LaunchedEffect(Unit) {
+        sheetState.expand()
+    }
+    fun copyLine(value: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText(course.name, value))
+        copiedText = value
+    }
 
     val weeks = course.weeks.sorted()
     val weekLabel = if (weeks.isEmpty()) {
@@ -1305,6 +1345,10 @@ private fun CourseDetailSheet(
         Column(
             Modifier
                 .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
                 .padding(bottom = 20.dp)
         ) {
             // 顶部那条小横条
@@ -1351,14 +1395,25 @@ private fun CourseDetailSheet(
                 )
                 Spacer(Modifier.height(18.dp))
 
-                CourseDetailRow(R.drawable.ic_detail_calendar, weekLabel)
+                CourseDetailRow(R.drawable.ic_detail_calendar, weekLabel) { copyLine(weekLabel) }
                 Spacer(Modifier.height(16.dp))
-                CourseDetailRow(R.drawable.ic_detail_clock, sectionLabel)
+                CourseDetailRow(R.drawable.ic_detail_clock, sectionLabel) { copyLine(sectionLabel) }
                 Spacer(Modifier.height(16.dp))
-                CourseDetailRow(R.drawable.ic_detail_pin, roomLabel)
+                CourseDetailRow(R.drawable.ic_detail_pin, roomLabel) { copyLine(roomLabel) }
                 if (course.teacher.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
-                    CourseDetailRow(R.drawable.ic_detail_person, course.teacher)
+                    CourseDetailRow(R.drawable.ic_detail_person, course.teacher) {
+                        copyLine(course.teacher)
+                    }
+                }
+
+                if (copiedText != null) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "已复制",
+                        fontSize = 12.sp,
+                        color = colors.primary
+                    )
                 }
 
                 Spacer(Modifier.height(24.dp))
@@ -1385,9 +1440,16 @@ private fun CourseDetailSheet(
 }
 
 @Composable
-private fun CourseDetailRow(iconRes: Int, text: String) {
+private fun CourseDetailRow(iconRes: Int, text: String, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
