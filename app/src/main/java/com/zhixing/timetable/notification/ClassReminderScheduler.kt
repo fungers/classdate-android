@@ -29,7 +29,17 @@ object ClassReminderScheduler {
     const val EXTRA_COURSE = "extra_course"
     const val EXTRA_ROOM = "extra_room"
     const val EXTRA_START_LABEL = "extra_start_label"
+    const val EXTRA_END_LABEL = "extra_end_label"
     const val EXTRA_START_MILLIS = "extra_start_millis"
+    const val EXTRA_END_MILLIS = "extra_end_millis"
+    const val EXTRA_MINUTES_LEFT = "extra_minutes_left"
+
+    /**
+     * 每节课要排的几个时刻（分钟，相对上课时间）：
+     * 20 分钟弹胶囊，5 分钟和 1 分钟各刷新一次胶囊上的短文案，0 是正式上课。
+     * 四个时刻用同一个通知 id，相当于同一条通知被就地更新，不会堆成四条。
+     */
+    private val OFFSET_MINUTES = intArrayOf(ClassReminder.LEAD_MINUTES, 5, 1, 0)
 
     private const val DAILY_REFRESH_REQUEST = 9910
 
@@ -70,32 +80,38 @@ object ClassReminderScheduler {
             for (course in dayCourses) {
                 val sectionTime = sectionTimes.getOrNull(course.startSection - 1) ?: continue
                 val startTime = parseTime(sectionTime.start) ?: continue
-                val startAt = date.atTime(startTime).atZone(ZoneId.systemDefault())
-                val remindMillis = startAt
-                    .minusMinutes(ClassReminder.LEAD_MINUTES.toLong())
-                    .toInstant()
-                    .toEpochMilli()
-                // 提醒时间已经过了（包括课已经开始）就跳过
-                if (remindMillis <= now) continue
+                val startMillis = date.atTime(startTime)
+                    .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val endMillis = endMillisOf(date, startTime, sectionTime.end, startMillis)
 
-                val requestCode = requestCode(date, course.startSection)
-                if (!codes.add(requestCode)) continue
+                // 每节课排四个时刻：20 分钟弹胶囊，5 / 1 分钟刷新胶囊上的教室和进度，0 切成「正在上课」。
+                // 万一前面那次被系统延后错过了，后面几次照样能把通知补上。
+                OFFSET_MINUTES.forEachIndexed { slot, offsetMinutes ->
+                    val triggerAt = startMillis - offsetMinutes * 60_000L
+                    if (triggerAt <= now) return@forEachIndexed
 
-                val intent = Intent(context, ClassReminderReceiver::class.java).apply {
-                    action = ACTION_CLASS_REMINDER
-                    putExtra(EXTRA_ID, requestCode)
-                    putExtra(EXTRA_COURSE, course.name)
-                    putExtra(EXTRA_ROOM, course.room)
-                    putExtra(EXTRA_START_LABEL, sectionTime.start)
-                    putExtra(EXTRA_START_MILLIS, startAt.toInstant().toEpochMilli())
+                    val requestCode = requestCode(date, course.startSection, slot)
+                    if (!codes.add(requestCode)) return@forEachIndexed
+
+                    val intent = Intent(context, ClassReminderReceiver::class.java).apply {
+                        action = ACTION_CLASS_REMINDER
+                        putExtra(EXTRA_ID, notifyId(date, course.startSection))
+                        putExtra(EXTRA_COURSE, course.name)
+                        putExtra(EXTRA_ROOM, course.room)
+                        putExtra(EXTRA_START_LABEL, sectionTime.start)
+                        putExtra(EXTRA_END_LABEL, sectionTime.end)
+                        putExtra(EXTRA_START_MILLIS, startMillis)
+                        putExtra(EXTRA_END_MILLIS, endMillis)
+                        putExtra(EXTRA_MINUTES_LEFT, offsetMinutes)
+                    }
+                    val pending = PendingIntent.getBroadcast(
+                        context,
+                        requestCode,
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    setAlarm(am, triggerAt, pending)
                 }
-                val pending = PendingIntent.getBroadcast(
-                    context,
-                    requestCode,
-                    intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                setAlarm(am, remindMillis, pending)
             }
         }
 
@@ -111,11 +127,31 @@ object ClassReminderScheduler {
     }
 
     /**
-     * 每一节用一个稳定的 requestCode：日期（epochDay）×100 + 节次。
-     * 未来 8 天最多排几十个，int 完全放得下，也不会和每日刷新撞号。
+     * 通知 id：日期（epochDay）×100 + 节次。
+     * 同一节课的四个闹钟都往这一个 id 上更新，用户只会看到一条通知。
      */
-    private fun requestCode(date: LocalDate, section: Int): Int =
+    private fun notifyId(date: LocalDate, section: Int): Int =
         date.toEpochDay().toInt() * 100 + section
+
+    /**
+     * 闹钟的 requestCode：日期（epochDay）×10000 + 节次×10 + 时刻序号。
+     * 四个时刻各自独立，互不覆盖；int 上限远远够用，也不会和每日刷新撞号。
+     */
+    private fun requestCode(date: LocalDate, section: Int, slot: Int): Int =
+        date.toEpochDay().toInt() * 10_000 + section * 10 + slot
+
+    /** 下课时间点；跨零点的话顺延一天，取不到就按 45 分钟一节估 */
+    private fun endMillisOf(
+        date: LocalDate,
+        startTime: LocalTime,
+        endLabel: String,
+        startMillis: Long
+    ): Long {
+        val endTime = parseTime(endLabel) ?: return startMillis + 45 * 60_000L
+        val endDate = if (endTime.isBefore(startTime)) date.plusDays(1) else date
+        return endDate.atTime(endTime)
+            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }
 
     private fun setAlarm(am: AlarmManager, triggerAtMillis: Long, pending: PendingIntent) {
         if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {

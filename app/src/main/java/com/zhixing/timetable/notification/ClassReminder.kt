@@ -122,8 +122,13 @@ object ClassReminder {
     }
 
     /**
-     * 弹一条上课提醒。
-     * 通知会在课程开始 5 分钟后自动消失，不用自己再去清。
+     * 弹一条上课提醒，或者就地更新已有的那条。
+     *
+     * 同一个通知 id 会在这几个时刻被重发：上课前 20 / 5 / 1 分钟、正式上课。
+     * 每次都会把文字、胶囊短文案、进度条一起刷新，所以胶囊上的时间不会一直停在「20分钟后」。
+     * 通知本身开了 chronometer，状态栏上会自己一秒一秒走，不用我们反复唤醒进程。
+     *
+     * @param minutesLeft 距上课还有几分钟，0 表示已经上课
      */
     fun showClassReminder(
         context: Context,
@@ -131,23 +136,68 @@ object ClassReminder {
         courseName: String,
         room: String,
         startLabel: String,
-        startMillis: Long
+        endLabel: String,
+        startMillis: Long,
+        endMillis: Long,
+        minutesLeft: Int
     ) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         ensureChannel(context)
 
-        val text = listOf(courseName, room, startLabel)
+        val started = minutesLeft <= 0
+        val roomLabel = compactRoom(room)
+        // 展开态那行读起来是「课程名 · 教室 · 时间」：
+        // 标题只放课程名，教室放到 subText，两处各管一段，不重复。
+        val title = courseName.ifBlank {
+            if (started) "正在上课" else "还有 $minutesLeft 分钟上课"
+        }
+        val leadText = if (started) "正在上课" else "还有 $minutesLeft 分钟上课"
+        val timeRange =
+            if (startLabel.isNotBlank() && endLabel.isNotBlank()) "$startLabel-$endLabel" else startLabel
+        val text = listOf(leadText, timeRange)
             .filter { it.isNotBlank() }
             .joinToString(" · ")
 
+        // 进度条：从提醒开始的那一刻 0%，到上课时 100%
+        val progress = if (started) {
+            100
+        } else {
+            ((LEAD_MINUTES - minutesLeft).coerceIn(0, LEAD_MINUTES) * 100) / LEAD_MINUTES
+        }
+        // 胶囊上那行短字：优先放教室，让用户一眼知道去哪上课；
+        // 系统限制最多 7 个字，超出只会剩个图标，所以这里硬截。
+        // 「还有多久」不在这里，交给通知头部的倒计时自己走。
+        val shortText = when {
+            started -> "上课中"
+            room.isNotBlank() -> compactRoom(room)
+            courseName.isNotBlank() -> courseName
+            else -> "${minutesLeft}分钟后"
+        }.take(7)
+
+        val now = System.currentTimeMillis()
+        val dismissAfter = if (started) {
+            // 上课后到下课再多留一分半
+            (endMillis - now + 90_000L).coerceAtLeast(60_000L)
+        } else {
+            // 提醒到上课后 5 分钟，之后由「上课」那次更新接管
+            (startMillis - now + 5 * 60_000L).coerceAtLeast(60_000L)
+        }
+
         val builder = baseBuilder(
             context = context,
-            title = "还有 ${LEAD_MINUTES} 分钟上课",
+            title = title,
             text = text,
+            subText = roomLabel.ifBlank { "上课提醒" },
             whenMillis = startMillis
         )
-        val dismissAfter = (LEAD_MINUTES + 5) * 60_000L
-        applyLiveUpdate(builder, dismissAfter, "20分钟后", progressPercent = 0)
+        applyLiveUpdate(
+            builder = builder,
+            dismissAfterMillis = dismissAfter,
+            shortText = shortText,
+            progressPercent = progress,
+            countDown = !started,
+            anchorMillis = startMillis
+        )
         nm.notify(id, builder.build())
     }
 
@@ -156,13 +206,23 @@ object ClassReminder {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         ensureChannel(context)
 
+        val now = System.currentTimeMillis()
+        val startMillis = now + LEAD_MINUTES * 60_000L
         val builder = baseBuilder(
             context = context,
-            title = "上课提醒测试",
-            text = "大学英语Ⅲ · (罗文)2教105 · 08:00",
-            whenMillis = System.currentTimeMillis() + LEAD_MINUTES * 60_000L
+            title = "大学英语Ⅲ",
+            text = "还有 $LEAD_MINUTES 分钟上课 · 08:00-08:40",
+            subText = "2教105",
+            whenMillis = startMillis
         )
-        applyLiveUpdate(builder, 2 * 60_000L, "测试通知", progressPercent = 0)
+        applyLiveUpdate(
+            builder = builder,
+            dismissAfterMillis = 2 * 60_000L,
+            shortText = "2教105",
+            progressPercent = 0,
+            countDown = true,
+            anchorMillis = startMillis
+        )
         nm.notify(TEST_NOTIFICATION_ID, builder.build())
     }
 
@@ -170,13 +230,14 @@ object ClassReminder {
         context: Context,
         title: String,
         text: String,
+        subText: String,
         whenMillis: Long
     ): Notification.Builder =
         Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_clock)
             .setContentTitle(title)
             .setContentText(text)
-            .setSubText("上课提醒")
+            .setSubText(subText)
             .setCategory(Notification.CATEGORY_EVENT)
             .setColor(ACCENT_COLOR)
             .setWhen(whenMillis)
@@ -186,17 +247,25 @@ object ClassReminder {
             .setContentIntent(openAppIntent(context))
 
     /**
-     * Android 16 上补上胶囊需要的字段；低版本只设自动消失时间。
-     * 申请提升后如果系统不认（没开实时通知、渠道被降级），
-     * 系统会当成普通通知显示，不会丢。
+     * 通知上的时间显示。
+     *
+     * countDown 时系统自己按秒倒计时到 anchorMillis，不倒数就一直正计时，
+     * 这样状态栏/胶囊上的时间是真的在走，不用我们每分钟唤醒一次进程去改文字。
      */
     private fun applyLiveUpdate(
         builder: Notification.Builder,
         dismissAfterMillis: Long,
         shortText: String,
-        progressPercent: Int
+        progressPercent: Int,
+        countDown: Boolean,
+        anchorMillis: Long
     ) {
-        builder.setTimeoutAfter(dismissAfterMillis)
+        builder
+            .setWhen(anchorMillis)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(countDown)
+            .setTimeoutAfter(dismissAfterMillis)
         if (Build.VERSION.SDK_INT < 36) return
         applyLiveUpdateFields(builder, shortText, progressPercent)
     }
@@ -230,6 +299,13 @@ object ClassReminder {
                 }
             )
     }
+
+    /**
+     * 教室名压到能塞进胶囊的程度。
+     * 教务导出的教室常带校区前缀，比如「(罗文)2教105」，括号里那段对上课没意义，先剥掉。
+     */
+    private fun compactRoom(room: String): String =
+        room.replace(Regex("^(（[^）]*）|\\([^)]*\\))"), "").trim().ifBlank { room.trim() }
 
     private fun openAppIntent(context: Context): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {

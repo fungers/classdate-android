@@ -23,15 +23,25 @@ class ClassReminderReceiver : BroadcastReceiver() {
                 if (!app.prefs.reminderEnabled) return
                 val id = intent.getIntExtra(ClassReminderScheduler.EXTRA_ID, 0)
                 if (id == 0) return
+                val startMillis = intent.getLongExtra(
+                    ClassReminderScheduler.EXTRA_START_MILLIS,
+                    System.currentTimeMillis()
+                )
                 ClassReminder.showClassReminder(
                     context = context,
                     id = id,
                     courseName = intent.getStringExtra(ClassReminderScheduler.EXTRA_COURSE).orEmpty(),
                     room = intent.getStringExtra(ClassReminderScheduler.EXTRA_ROOM).orEmpty(),
                     startLabel = intent.getStringExtra(ClassReminderScheduler.EXTRA_START_LABEL).orEmpty(),
-                    startMillis = intent.getLongExtra(
-                        ClassReminderScheduler.EXTRA_START_MILLIS,
-                        System.currentTimeMillis()
+                    endLabel = intent.getStringExtra(ClassReminderScheduler.EXTRA_END_LABEL).orEmpty(),
+                    startMillis = startMillis,
+                    endMillis = intent.getLongExtra(
+                        ClassReminderScheduler.EXTRA_END_MILLIS,
+                        startMillis + 45 * 60_000L
+                    ),
+                    minutesLeft = intent.getIntExtra(
+                        ClassReminderScheduler.EXTRA_MINUTES_LEFT,
+                        ClassReminder.LEAD_MINUTES
                     )
                 )
             }

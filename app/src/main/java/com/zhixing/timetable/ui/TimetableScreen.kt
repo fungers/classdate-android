@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -72,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -207,7 +209,11 @@ fun TimetableScreen(
                         } else {
                             Column(Modifier.fillMaxSize()) {
                                 DayHeader(state)
-                                TimetableGrid(state, onCourseClick = { detailCourse = it })
+                                TimetableGrid(
+                                    state = state,
+                                    onCourseClick = { detailCourse = it },
+                                    onSelectWeek = onSelectWeek
+                                )
                             }
                         }
                     }
@@ -534,7 +540,11 @@ private fun DayHeader(state: TimetableUiState) {
 /* -------------------------------------------------------------- 课表网格 */
 
 @Composable
-private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -> Unit) {
+private fun TimetableGrid(
+    state: TimetableUiState,
+    onCourseClick: (CourseItem) -> Unit,
+    onSelectWeek: (Int) -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     val dark = LocalIsDarkTheme.current
     val scrollState = rememberScrollState()
@@ -551,7 +561,30 @@ private fun TimetableGrid(state: TimetableUiState, onCourseClick: (CourseItem) -
                 .background(colors.surface)
                 .verticalScroll(scrollState)
         ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                // 左右滑切周：竖直滚动由外面的 verticalScroll 管，这里只认水平方向，
+                // 手指明显横向移动超过一个阈值才翻页，避免和点课程、上下滚动抢手势。
+                .pointerInput(state.selectedWeek) {
+                    var dragTotal = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragTotal = 0f },
+                        onHorizontalDrag = { change, dragAmount ->
+                            dragTotal += dragAmount
+                            change.consume()
+                        },
+                        onDragEnd = {
+                            val threshold = 64.dp.toPx()
+                            if (dragTotal <= -threshold) {
+                                onSelectWeek(state.selectedWeek + 1)
+                            } else if (dragTotal >= threshold) {
+                                onSelectWeek(state.selectedWeek - 1)
+                            }
+                        }
+                    )
+                }
+        ) {
             val dayWidth: Dp = (maxWidth - TIME_COLUMN_WIDTH) / days.size
             val totalHeight = SECTION_HEIGHT * WeekUtils.TOTAL_SECTIONS
 
