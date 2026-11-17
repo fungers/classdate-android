@@ -59,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
@@ -67,6 +68,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -88,11 +90,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhixing.timetable.BuildConfig
+import com.zhixing.timetable.R
 import com.zhixing.timetable.SavedAccount
 import com.zhixing.timetable.network.UpdateInfo
 import com.zhixing.timetable.util.SectionTime
@@ -292,7 +296,11 @@ fun TimetableScreen(
     }
 
     detailCourse?.let { course ->
-        CourseDetailDialog(course = course, onDismiss = { detailCourse = null })
+        CourseDetailSheet(
+            course = course,
+            sectionTimes = state.sectionTimes,
+            onDismiss = { detailCourse = null }
+        )
     }
 
     // 发现新版本弹窗（下载中也复用同一个弹窗显示进度）
@@ -1255,50 +1263,142 @@ private fun DrawerItem(
 }
 
 /* ------------------------------------------------------------- 课程详情 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CourseDetailDialog(course: CourseItem, onDismiss: () -> Unit) {
-    AlertDialog(
+private fun CourseDetailSheet(
+    course: CourseItem,
+    sectionTimes: List<SectionTime>,
+    onDismiss: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val weeks = course.weeks.sorted()
+    val weekLabel = if (weeks.isEmpty()) {
+        course.weeksRaw.ifBlank { "未标注周次" }
+    } else {
+        "第 ${weeks.first()} - ${weeks.last()} 周"
+    }
+    val startTime = sectionTimes.getOrNull(course.startSection - 1)?.start.orEmpty()
+    val endTime = sectionTimes.getOrNull(course.endSection - 1)?.end.orEmpty()
+    val sectionLabel = if (startTime.isNotBlank() && endTime.isNotBlank()) {
+        "第 ${course.startSection} - ${course.endSection} 节    $startTime - $endTime"
+    } else {
+        "第 ${course.startSection} - ${course.endSection} 节"
+    }
+    val roomLabel = buildString {
+        append(shortRoom(course.room))
+        if (course.campus.isNotBlank()) {
+            append(" · ")
+            append(course.campus)
+        }
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("知道了") }
-        },
-        title = {
-            Text(
-                text = course.name,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        text = {
-            Column {
-                DetailRow("教师", course.teacher.ifBlank { "未填写" })
-                DetailRow("教室", course.room.ifBlank { "未排地点" })
-                if (course.campus.isNotBlank()) DetailRow("校区", course.campus)
-                DetailRow(
-                    "时间",
-                    "${WeekUtils.weekdayFull(course.dayOfWeek)} 第${course.startSection}-${course.endSection}节"
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        dragHandle = null,
+        scrimColor = Color.Black.copy(alpha = 0.45f)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp)
+        ) {
+            // 顶部那条小横条
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(colors.onSurfaceVariant.copy(alpha = 0.25f))
                 )
-                DetailRow("周次", course.weeksRaw)
             }
-        },
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp)
-    )
+
+            Column(Modifier.padding(horizontal = 22.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .width(3.5.dp)
+                            .height(19.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(0xFF7B61FF))
+                    )
+                    Spacer(Modifier.width(11.dp))
+                    Text(
+                        text = course.name,
+                        fontSize = 19.sp,
+                        lineHeight = 25.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface
+                    )
+                }
+
+                Spacer(Modifier.height(15.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(0.8.dp)
+                        .background(colors.outlineVariant.copy(alpha = 0.7f))
+                )
+                Spacer(Modifier.height(18.dp))
+
+                CourseDetailRow(R.drawable.ic_detail_calendar, weekLabel)
+                Spacer(Modifier.height(16.dp))
+                CourseDetailRow(R.drawable.ic_detail_clock, sectionLabel)
+                Spacer(Modifier.height(16.dp))
+                CourseDetailRow(R.drawable.ic_detail_pin, roomLabel)
+                if (course.teacher.isNotBlank()) {
+                    Spacer(Modifier.height(16.dp))
+                    CourseDetailRow(R.drawable.ic_detail_person, course.teacher)
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.onSurface.copy(alpha = 0.06f))
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "关闭",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.onSurface
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun DetailRow(label: String, value: String) {
+private fun CourseDetailRow(iconRes: Int, text: String) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(
-            text = label,
-            modifier = Modifier.width(46.dp),
-            fontSize = 12.sp,
-            color = colors.onSurfaceVariant
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            modifier = Modifier.size(19.dp),
+            tint = colors.onSurfaceVariant.copy(alpha = 0.85f)
         )
+        Spacer(Modifier.width(15.dp))
         Text(
-            text = value,
-            fontSize = 12.sp,
+            text = text,
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
             color = colors.onSurface
         )
     }
