@@ -75,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -586,10 +587,13 @@ private fun WeekPager(
         initialPage = (state.selectedWeek - 1).coerceIn(0, pageCount - 1)
     ) { pageCount }
 
-    // 滑动停稳 → 回写当前周，顶栏「第 X 周」跟着变
+    // 滑动停稳 → 回写当前周，顶栏「第 X 周」跟着变。
+    // selectedWeek 必须经 rememberUpdatedState 读取：LaunchedEffect(pagerState) 只在首次组合时启动一次，
+    // 直接闭包捕获的话读到的永远是启动那一刻的旧周次，滑回原来那一周时会被判成「没变」而跳过，顶栏就不刷新。
+    val latestWeek = rememberUpdatedState(state.selectedWeek)
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage }.collect { page ->
-            if (page + 1 != state.selectedWeek) onSelectWeek(page + 1)
+            if (page + 1 != latestWeek.value) onSelectWeek(page + 1)
         }
     }
 
