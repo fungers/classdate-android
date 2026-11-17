@@ -18,6 +18,7 @@ import com.zhixing.timetable.util.ServerWindow
 import com.zhixing.timetable.network.UpdateInfo
 import com.zhixing.timetable.update.UpdateInstaller
 import com.zhixing.timetable.util.WeekUtils
+import com.zhixing.timetable.widget.TimetableWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -161,6 +162,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 latestCourses = list
                 // 课表一变就重排上课提醒（切账号、刷新、改作息都会走到这）
                 ClassReminderScheduler.reschedule(app, prefs, list)
+                // 桌面卡片也跟着换内容
+                TimetableWidgetProvider.refresh(app)
                 val items = list.map { it.toItem() }
                 _state.update { state ->
                     val maxWeek = maxOf(
@@ -462,6 +465,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         val millis = monday.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         prefs.semesterStart = millis
         val currentWeek = WeekUtils.weekOf(monday).coerceAtLeast(1)
+        TimetableWidgetProvider.refresh(app)
         _state.update {
             it.copy(
                 semesterStartMillis = millis,
@@ -503,6 +507,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         prefs.sectionTimes = valid
         // 作息时间改了，上课前 20 分钟的时间点也跟着变
         ClassReminderScheduler.reschedule(app, prefs, latestCourses)
+        TimetableWidgetProvider.refresh(app)
         _state.update { it.copy(sectionTimes = valid, message = "上课时间已更新") }
     }
 
