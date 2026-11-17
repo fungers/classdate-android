@@ -25,14 +25,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.width
@@ -141,6 +138,29 @@ fun TimetableScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var detailCourse by remember { mutableStateOf<CourseItem?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    // 0 = 课表页，1 = 设置页全屏。系统侧滑返回时这个值直接跟着手指走，
+    // 所以设置页是「跟手」退出的，不是播一段固定动画。
+    val settingsProgress = remember { Animatable(0f) }
+
+    fun openSettings() {
+        showSettings = true
+        scope.launch {
+            settingsProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(300, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    fun closeSettings() {
+        scope.launch {
+            settingsProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(220, easing = FastOutSlowInEasing)
+            )
+            showSettings = false
+        }
+    }
 
     LaunchedEffect(state.message) {
         val message = state.message
@@ -156,59 +176,31 @@ fun TimetableScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // 设置页和课表页之间的切换做成两个页面互相推挤：进设置时新页面从右边滑进来，
-        // 返回时课表页从左边滑回来，跟系统里 Activity 转场是一个感觉。
-        AnimatedContent(
-            targetState = showSettings,
-            transitionSpec = {
-                val duration = 280
-                if (targetState) {
-                    (slideInHorizontally(tween(duration)) { it } + fadeIn(tween(duration)))
-                        .togetherWith(
-                            slideOutHorizontally(tween(duration)) { -it / 5 } + fadeOut(tween(duration))
-                        )
-                } else {
-                    (slideInHorizontally(tween(duration)) { -it / 5 } + fadeIn(tween(duration)))
-                        .togetherWith(
-                            slideOutHorizontally(tween(duration)) { it } + fadeOut(tween(duration))
-                        )
+        // 课表页常驻在最底下：设置页盖在上面，侧滑返回时它会跟着手指从左边回位。
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = settingsProgress.value
+                    translationX = -size.width * 0.22f * p
+                    alpha = 1f - 0.6f * p
                 }
-            },
-            label = "settings-transition"
-        ) { settings ->
-            if (settings) {
-                SettingsScreen(
-                    state = state,
-                    onBack = { showSettings = false },
-                    onThemeChange = onThemeChange,
-                    onShowSaturday = onShowSaturday,
-                    onShowSunday = onShowSunday,
-                    onShowOtherWeek = onShowOtherWeek,
-                    onSetSemesterStart = onSetSemesterStart,
-                    onSetSectionTimes = onSetSectionTimes,
-                    onFontScaleChange = onFontScaleChange,
-                    onReminderChange = onReminderChange,
-                    onTestNotification = onTestNotification,
-                    onClearCache = onClearCache,
-                    onCheckUpdate = onCheckUpdate,
-                    onLogout = onLogout
-                )
-            } else {
-                ModalNavigationDrawer(
-                    drawerState = drawerState,
-                    drawerContent = {
-                        SettingsDrawer(
-                            state = state,
-                            onClose = { scope.launch { drawerState.close() } },
-                            onOpenSettings = {
-                                scope.launch { drawerState.close() }
-                                showSettings = true
-                            },
-                            onLogout = onLogout,
-                            onCheckUpdate = onCheckUpdate
-                        )
-                    }
-                ) {
+        ) {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                drawerContent = {
+                    SettingsDrawer(
+                        state = state,
+                        onClose = { scope.launch { drawerState.close() } },
+                        onOpenSettings = {
+                            scope.launch { drawerState.close() }
+                            openSettings()
+                        },
+                        onLogout = onLogout,
+                        onCheckUpdate = onCheckUpdate
+                    )
+                }
+            ) {
                     Scaffold(
                         containerColor = MaterialTheme.colorScheme.background,
                         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -248,6 +240,43 @@ fun TimetableScreen(
                 }
             }
         }
+
+        // 设置页盖在最上层，位置完全由 settingsProgress 决定：
+        // 常态是 1（铺满），侧滑返回时跟着手指走，就能看到它一点点退出去、课表页一点点回来。
+        if (showSettings) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = (1f - settingsProgress.value) * size.width
+                    }
+            ) {
+                SettingsScreen(
+                    state = state,
+                    onBack = { closeSettings() },
+                    onBackProgress = { progress ->
+                        if (progress <= 0f) {
+                            // 手势中途缩回去，弹回原位
+                            scope.launch { settingsProgress.animateTo(1f, tween(160)) }
+                        } else {
+                            // 跟手：手指走到哪，设置页就退到哪
+                            scope.launch { settingsProgress.snapTo(1f - progress) }
+                        }
+                    },
+                    onThemeChange = onThemeChange,
+                    onShowSaturday = onShowSaturday,
+                    onShowSunday = onShowSunday,
+                    onShowOtherWeek = onShowOtherWeek,
+                    onSetSemesterStart = onSetSemesterStart,
+                    onSetSectionTimes = onSetSectionTimes,
+                    onFontScaleChange = onFontScaleChange,
+                    onReminderChange = onReminderChange,
+                    onTestNotification = onTestNotification,
+                    onClearCache = onClearCache,
+                    onCheckUpdate = onCheckUpdate,
+                    onLogout = onLogout
+                )
+            }
         }
 
         // 设置页里操作完也会提示，snackbar 得跟着浮在上面

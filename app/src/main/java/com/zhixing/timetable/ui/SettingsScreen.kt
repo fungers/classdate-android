@@ -1,6 +1,8 @@
 package com.zhixing.timetable.ui
 
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.BackHandler
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -92,7 +94,8 @@ fun SettingsScreen(
     onTestNotification: () -> Unit,
     onClearCache: () -> Unit,
     onCheckUpdate: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    onBackProgress: (Float) -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -103,7 +106,17 @@ fun SettingsScreen(
     var showAbout by remember { mutableStateOf(false) }
     var showSectionTimes by remember { mutableStateOf(false) }
 
-    BackHandler(onBack = onBack)
+    // 系统侧滑返回：把手势进度实时抛给外层，设置页才能跟着手指往右走。
+    // 提交（松手划过阈值）时进度流正常结束 → 关掉设置页；中途缩回去会取消，让外层弹回原位。
+    PredictiveBackHandler(enabled = !showSectionTimes) { progressFlow ->
+        try {
+            progressFlow.collect { event -> onBackProgress(event.progress) }
+            onBack()
+        } catch (cancelled: CancellationException) {
+            onBackProgress(0f)
+            throw cancelled
+        }
+    }
 
     if (showSectionTimes) {
         SectionTimesScreen(
