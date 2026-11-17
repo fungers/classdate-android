@@ -25,7 +25,16 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -67,6 +76,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -145,54 +155,74 @@ fun TimetableScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        if (showSettings) {
-            SettingsScreen(
-                state = state,
-                onBack = { showSettings = false },
-                onThemeChange = onThemeChange,
-                onShowSaturday = onShowSaturday,
-                onShowSunday = onShowSunday,
-                onShowOtherWeek = onShowOtherWeek,
-                onSetSemesterStart = onSetSemesterStart,
-                onSetSectionTimes = onSetSectionTimes,
-                onFontScaleChange = onFontScaleChange,
-                onReminderChange = onReminderChange,
-                onTestNotification = onTestNotification,
-                onClearCache = onClearCache,
-                onCheckUpdate = onCheckUpdate,
-                onLogout = onLogout
-            )
-        } else {
-            ModalNavigationDrawer(
-                drawerState = drawerState,
-                drawerContent = {
-                    SettingsDrawer(
-                        state = state,
-                        onClose = { scope.launch { drawerState.close() } },
-                        onOpenSettings = {
-                            scope.launch { drawerState.close() }
-                            showSettings = true
-                        },
-                        onLogout = onLogout,
-                        onCheckUpdate = onCheckUpdate
-                    )
+        // 设置页和课表页之间的切换做成两个页面互相推挤：进设置时新页面从右边滑进来，
+        // 返回时课表页从左边滑回来，跟系统里 Activity 转场是一个感觉。
+        AnimatedContent(
+            targetState = showSettings,
+            transitionSpec = {
+                val duration = 280
+                if (targetState) {
+                    (slideInHorizontally(tween(duration)) { it } + fadeIn(tween(duration)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(duration)) { -it / 5 } + fadeOut(tween(duration))
+                        )
+                } else {
+                    (slideInHorizontally(tween(duration)) { -it / 5 } + fadeIn(tween(duration)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(duration)) { it } + fadeOut(tween(duration))
+                        )
                 }
-            ) {
-                Scaffold(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    topBar = {
-                        TimetableHeader(
+            },
+            label = "settings-transition"
+        ) { settings ->
+            if (settings) {
+                SettingsScreen(
+                    state = state,
+                    onBack = { showSettings = false },
+                    onThemeChange = onThemeChange,
+                    onShowSaturday = onShowSaturday,
+                    onShowSunday = onShowSunday,
+                    onShowOtherWeek = onShowOtherWeek,
+                    onSetSemesterStart = onSetSemesterStart,
+                    onSetSectionTimes = onSetSectionTimes,
+                    onFontScaleChange = onFontScaleChange,
+                    onReminderChange = onReminderChange,
+                    onTestNotification = onTestNotification,
+                    onClearCache = onClearCache,
+                    onCheckUpdate = onCheckUpdate,
+                    onLogout = onLogout
+                )
+            } else {
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    drawerContent = {
+                        SettingsDrawer(
                             state = state,
-                            onOpenDrawer = { scope.launch { drawerState.open() } },
-                            onSelectWeek = onSelectWeek,
-                            onToday = onToday,
-                            onRefresh = onRefresh,
-                            onSwitchAccount = onSwitchAccount,
-                            onAddAccount = onAddAccount
+                            onClose = { scope.launch { drawerState.close() } },
+                            onOpenSettings = {
+                                scope.launch { drawerState.close() }
+                                showSettings = true
+                            },
+                            onLogout = onLogout,
+                            onCheckUpdate = onCheckUpdate
                         )
                     }
-                ) { innerPadding ->
+                ) {
+                    Scaffold(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        topBar = {
+                            TimetableHeader(
+                                state = state,
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onSelectWeek = onSelectWeek,
+                                onToday = onToday,
+                                onRefresh = onRefresh,
+                                onSwitchAccount = onSwitchAccount,
+                                onAddAccount = onAddAccount
+                            )
+                        }
+                    ) { innerPadding ->
                     PullToRefreshBox(
                         isRefreshing = state.isRefreshing,
                         onRefresh = onRefresh,
@@ -207,18 +237,16 @@ fun TimetableScreen(
                         if (state.courses.isEmpty()) {
                             EmptyTimetable(state, onRefresh)
                         } else {
-                            Column(Modifier.fillMaxSize()) {
-                                DayHeader(state)
-                                TimetableGrid(
-                                    state = state,
-                                    onCourseClick = { detailCourse = it },
-                                    onSelectWeek = onSelectWeek
-                                )
-                            }
+                            WeekPager(
+                                state = state,
+                                onCourseClick = { detailCourse = it },
+                                onSelectWeek = onSelectWeek
+                            )
                         }
                     }
                 }
             }
+        }
         }
 
         // 设置页里操作完也会提示，snackbar 得跟着浮在上面
@@ -475,7 +503,7 @@ private fun TimetableHeader(
 /* -------------------------------------------------------------- 星期表头 */
 
 @Composable
-private fun DayHeader(state: TimetableUiState) {
+private fun DayHeader(state: TimetableUiState, week: Int) {
     val colors = MaterialTheme.colorScheme
     val startDate = state.semesterStartMillis.toLocalDateOrNull()
     val today = LocalDate.now()
@@ -489,7 +517,7 @@ private fun DayHeader(state: TimetableUiState) {
         ) {
             Spacer(Modifier.width(TIME_COLUMN_WIDTH))
             for (day in days) {
-                val isToday = today.dayOfWeek.value == day && state.selectedWeek == state.currentWeek
+                val isToday = today.dayOfWeek.value == day && week == state.currentWeek
                 Column(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -502,7 +530,7 @@ private fun DayHeader(state: TimetableUiState) {
                         color = if (isToday) colors.primary else colors.onSurface
                     )
                     Text(
-                        text = if (startDate != null) WeekUtils.dateLabel(startDate, state.selectedWeek, day) else "",
+                        text = if (startDate != null) WeekUtils.dateLabel(startDate, week, day) else "",
                         fontSize = 9.sp,
                         lineHeight = 10.sp,
                         color = if (isToday) colors.primary else colors.onSurfaceVariant
@@ -539,11 +567,61 @@ private fun DayHeader(state: TimetableUiState) {
 
 /* -------------------------------------------------------------- 课表网格 */
 
+/**
+ * 按周分页的课表。
+ *
+ * 用 HorizontalPager 而不是自己算手势：手指拖动时页面跟着走、松手按速度吸附到下一页，
+ * 这些是系统控件的标准手感，连带着惯性动画都不用自己写。
+ * 两头的状态要双向同步：滑完一页回写 ViewModel，顶栏点了箭头/选了周再带动画滚过去。
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TimetableGrid(
+private fun WeekPager(
     state: TimetableUiState,
     onCourseClick: (CourseItem) -> Unit,
     onSelectWeek: (Int) -> Unit
+) {
+    val pageCount = state.maxWeek.coerceAtLeast(1)
+    val pagerState = rememberPagerState(
+        initialPage = (state.selectedWeek - 1).coerceIn(0, pageCount - 1)
+    ) { pageCount }
+
+    // 滑动停稳 → 回写当前周，顶栏「第 X 周」跟着变
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (page + 1 != state.selectedWeek) onSelectWeek(page + 1)
+        }
+    }
+
+    // 外部改周（点箭头、选周菜单、点「今天」）→ 带动画滚到那一页
+    LaunchedEffect(state.selectedWeek, pageCount) {
+        val target = (state.selectedWeek - 1).coerceIn(0, pageCount - 1)
+        if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage(target)
+        }
+    }
+
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize()
+    ) { page ->
+        val week = page + 1
+        Column(Modifier.fillMaxSize()) {
+            DayHeader(state, week)
+            TimetableGrid(
+                state = state,
+                week = week,
+                onCourseClick = onCourseClick
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimetableGrid(
+    state: TimetableUiState,
+    week: Int,
+    onCourseClick: (CourseItem) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = LocalIsDarkTheme.current
@@ -561,30 +639,7 @@ private fun TimetableGrid(
                 .background(colors.surface)
                 .verticalScroll(scrollState)
         ) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                // 左右滑切周：竖直滚动由外面的 verticalScroll 管，这里只认水平方向，
-                // 手指明显横向移动超过一个阈值才翻页，避免和点课程、上下滚动抢手势。
-                .pointerInput(state.selectedWeek) {
-                    var dragTotal = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragTotal = 0f },
-                        onHorizontalDrag = { change, dragAmount ->
-                            dragTotal += dragAmount
-                            change.consume()
-                        },
-                        onDragEnd = {
-                            val threshold = 64.dp.toPx()
-                            if (dragTotal <= -threshold) {
-                                onSelectWeek(state.selectedWeek + 1)
-                            } else if (dragTotal >= threshold) {
-                                onSelectWeek(state.selectedWeek - 1)
-                            }
-                        }
-                    )
-                }
-        ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
             val dayWidth: Dp = (maxWidth - TIME_COLUMN_WIDTH) / days.size
             val totalHeight = SECTION_HEIGHT * WeekUtils.TOTAL_SECTIONS
 
@@ -662,9 +717,9 @@ private fun TimetableGrid(
                         }
 
                         val dayCourses = state.courses.filter { it.dayOfWeek == day }
-                        val inWeek = dayCourses.filter { it.weeks.contains(state.selectedWeek) }
+                        val inWeek = dayCourses.filter { it.weeks.contains(week) }
                         val otherWeek = if (state.showOtherWeek) {
-                            dayCourses.filterNot { it.weeks.contains(state.selectedWeek) }
+                            dayCourses.filterNot { it.weeks.contains(week) }
                         } else {
                             emptyList()
                         }
