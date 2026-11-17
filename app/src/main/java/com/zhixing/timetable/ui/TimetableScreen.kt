@@ -106,24 +106,6 @@ import kotlinx.coroutines.launch
 
 private val TIME_COLUMN_WIDTH = 38.dp
 private val SECTION_HEIGHT = 62.dp
-/** 上午/下午/晚上之间的午休空档，额外撑开这么高，卡片才不会被看成连成一整节 */
-private val SECTION_LONG_BREAK = 14.dp
-
-private fun timeToMinutes(text: String): Int? {
-    val pieces = text.split(":")
-    if (pieces.size != 2) return null
-    val hour = pieces[0].toIntOrNull() ?: return null
-    val minute = pieces[1].toIntOrNull() ?: return null
-    return hour * 60 + minute
-}
-
-/** 相邻两节之间空档 ≥45 分钟就算一天里的分段（上午 / 下午 / 晚上） */
-private fun isLongBreak(current: SectionTime?, next: SectionTime?): Boolean {
-    if (current == null || next == null) return false
-    val end = timeToMinutes(current.end) ?: return false
-    val start = timeToMinutes(next.start) ?: return false
-    return start - end >= 45
-}
 
 /**
  * 课表主页：顶部日期与周次 + 网格课表 + 侧边设置抽屉。
@@ -697,46 +679,10 @@ private fun TimetableGrid(
         ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val dayWidth: Dp = (maxWidth - TIME_COLUMN_WIDTH) / days.size
-
-            // 每两节之间是否是一天里的分段（5→6 是午休、10→11 是晚饭档），这些位置额外留白
-            val sectionTimes = state.sectionTimes
-            val longBreaks = List(WeekUtils.TOTAL_SECTIONS) { index ->
-                if (index >= WeekUtils.TOTAL_SECTIONS - 1) {
-                    false
-                } else {
-                    isLongBreak(
-                        sectionTimes.getOrNull(index),
-                        sectionTimes.getOrNull(index + 1)
-                    )
-                }
-            }
-            val extrasBefore = IntArray(WeekUtils.TOTAL_SECTIONS + 1)
-            for (index in 0 until WeekUtils.TOTAL_SECTIONS) {
-                extrasBefore[index + 1] = extrasBefore[index] + if (longBreaks[index]) 1 else 0
-            }
-            // 第 section 节（从 1 开始）的顶部偏移，已经把午休空档算进去
-            fun topOf(section: Int): Dp =
-                SECTION_HEIGHT * (section - 1) + SECTION_LONG_BREAK * extrasBefore[section - 1]
-
-            val totalHeight = SECTION_HEIGHT * WeekUtils.TOTAL_SECTIONS +
-                SECTION_LONG_BREAK * extrasBefore[WeekUtils.TOTAL_SECTIONS]
-
-            // 一门课跨过午休时（例如 4-7 节），在空档处拆成两段，上午一节块、下午一节块
-            fun segmentsOf(course: CourseItem): List<Pair<Int, Int>> {
-                val segments = mutableListOf<Pair<Int, Int>>()
-                var start = course.startSection
-                for (section in course.startSection until course.endSection) {
-                    if (longBreaks.getOrElse(section - 1) { false }) {
-                        segments.add(start to section)
-                        start = section + 1
-                    }
-                }
-                segments.add(start to course.endSection)
-                return segments
-            }
+            val totalHeight = SECTION_HEIGHT * WeekUtils.TOTAL_SECTIONS
 
             Row(Modifier.fillMaxWidth().height(totalHeight)) {
-                // 左侧节次列（每节固定 SECTION_HEIGHT，午休空档单独占位，文字才不会下坠）
+                // 左侧节次列（行高必须严格等于 SECTION_HEIGHT，否则累加起来会把最后一节顶出去）
                 Column(Modifier.width(TIME_COLUMN_WIDTH).fillMaxHeight()) {
                     for (index in 0 until WeekUtils.TOTAL_SECTIONS) {
                         Box(
@@ -780,9 +726,6 @@ private fun TimetableGrid(
                                 )
                             }
                         }
-                        if (longBreaks[index]) {
-                            Spacer(Modifier.height(SECTION_LONG_BREAK))
-                        }
                     }
                 }
 
@@ -805,7 +748,7 @@ private fun TimetableGrid(
                             Box(
                                 Modifier
                                     .fillMaxWidth()
-                                    .offset(y = topOf(index + 1))
+                                    .offset(y = SECTION_HEIGHT * index)
                                     .height(0.6.dp)
                                     .background(colors.outlineVariant.copy(alpha = 0.6f))
                             )
@@ -822,34 +765,10 @@ private fun TimetableGrid(
                         // 先铺其他周的浅色卡片，本周课程压在上面
                         if (otherWeek.isNotEmpty()) {
                             layoutCourses(otherWeek).forEach { layout ->
+                                val top = SECTION_HEIGHT * (layout.course.startSection - 1)
+                                val cardHeight = SECTION_HEIGHT *
+                                    (layout.course.endSection - layout.course.startSection + 1)
                                 val laneWidth = dayWidth / layout.laneCount
-                                segmentsOf(layout.course).forEach { (startSection, endSection) ->
-                                    val top = topOf(startSection)
-                                    val cardHeight = topOf(endSection + 1) - topOf(startSection)
-                                    Box(
-                                        Modifier
-                                            .offset(x = laneWidth * layout.lane, y = top)
-                                            .width(laneWidth)
-                                            .height(cardHeight)
-                                            .padding(horizontal = 1.5.dp, vertical = 1.5.dp)
-                                    ) {
-                                        CourseCard(
-                                            course = layout.course,
-                                            modifier = Modifier.fillMaxSize(),
-                                            ghost = true,
-                                            visibleSpan = endSection - startSection + 1,
-                                            onClick = { onCourseClick(layout.course) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        layoutCourses(inWeek).forEach { layout ->
-                            val laneWidth = dayWidth / layout.laneCount
-                            segmentsOf(layout.course).forEach { (startSection, endSection) ->
-                                val top = topOf(startSection)
-                                val cardHeight = topOf(endSection + 1) - topOf(startSection)
                                 Box(
                                     Modifier
                                         .offset(x = laneWidth * layout.lane, y = top)
@@ -860,10 +779,30 @@ private fun TimetableGrid(
                                     CourseCard(
                                         course = layout.course,
                                         modifier = Modifier.fillMaxSize(),
-                                        visibleSpan = endSection - startSection + 1,
+                                        ghost = true,
                                         onClick = { onCourseClick(layout.course) }
                                     )
                                 }
+                            }
+                        }
+
+                        layoutCourses(inWeek).forEach { layout ->
+                            val top = SECTION_HEIGHT * (layout.course.startSection - 1)
+                            val cardHeight =
+                                SECTION_HEIGHT * (layout.course.endSection - layout.course.startSection + 1)
+                            val laneWidth = dayWidth / layout.laneCount
+                            Box(
+                                Modifier
+                                    .offset(x = laneWidth * layout.lane, y = top)
+                                    .width(laneWidth)
+                                    .height(cardHeight)
+                                    .padding(horizontal = 1.5.dp, vertical = 1.5.dp)
+                            ) {
+                                CourseCard(
+                                    course = layout.course,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onClick = { onCourseClick(layout.course) }
+                                )
                             }
                         }
                     }
@@ -923,12 +862,11 @@ private fun CourseCard(
     course: CourseItem,
     modifier: Modifier = Modifier,
     ghost: Boolean = false,
-    visibleSpan: Int = 0,
     onClick: () -> Unit
 ) {
     val dark = LocalIsDarkTheme.current
     val colors = MaterialTheme.colorScheme
-    val span = if (visibleSpan > 0) visibleSpan else course.endSection - course.startSection + 1
+    val span = course.endSection - course.startSection + 1
     val base = courseColor(course.name + course.teacher, dark)
     val background = if (ghost) {
         base.copy(alpha = if (dark) 0.22f else 0.4f)
