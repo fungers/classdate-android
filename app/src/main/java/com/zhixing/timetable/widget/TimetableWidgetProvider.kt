@@ -244,18 +244,18 @@ internal class WidgetMetrics(
         }
 
         /**
-         * 4x2 长条：基准字号压到 12/15/8.5/10.5/8dp，宽度只允许 ±15% 微调。
-         * 数值参考 ColorOS 桌面卡片的紧凑感——标题不该占满一行，课块要小而密。
+         * 4x2 长条：基准 13/16/9.5/11.5/9dp，宽度只允许 ±15% 微调。
+         * 上一版压得太小（用户反馈「字小了一点」），这里回调半档，配合铺满布局。
          */
         fun forBig(manager: AppWidgetManager, appWidgetId: Int): WidgetMetrics {
             val w = widthDp(manager, appWidgetId).takeIf { it > 0 } ?: 276
             val k = (w / 276f).coerceIn(0.9f, 1.15f)
             return WidgetMetrics(
-                title = 12f * k,
-                count = 15f * k,
-                subtitle = 8.5f * k,
-                name = 10.5f * k,
-                time = 8f * k
+                title = 13f * k,
+                count = 16f * k,
+                subtitle = 9.5f * k,
+                name = 11.5f * k,
+                time = 9f * k
             )
         }
 

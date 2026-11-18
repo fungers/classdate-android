@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 桌面卡片 4x2：白底大圆角，标题「今日周三，还有 N 门课要上」，下面是今天剩下的课（两列两行，最多 4 块） -->
+<!-- 桌面卡片 4x2：白底圆角，标题「今日周三，还有 N 门课要上」，下面是今天剩下的课（两列两行）
+     两行用 weight 平分高度、块内文字垂直居中，卡片多高都能铺满，不会下面空一大片 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/w_root"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="match_parent">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:background="@drawable/bg_widget_card"
         android:orientation="vertical"
         android:paddingStart="12dp"
@@ -30,7 +31,7 @@
                 android:maxLines="1"
                 android:text="今日周三，还有"
                 android:textColor="#1C1C1E"
-                android:textSize="12dp"
+                android:textSize="13dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -42,7 +43,7 @@
                 android:paddingEnd="3dp"
                 android:text="2"
                 android:textColor="#F26D8C"
-                android:textSize="15dp"
+                android:textSize="16dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -53,7 +54,7 @@
                 android:maxLines="1"
                 android:text="门课要上"
                 android:textColor="#1C1C1E"
-                android:textSize="12dp"
+                android:textSize="13dp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -65,26 +66,28 @@
             android:paddingTop="2dp"
             android:text="11.18 / 第12周"
             android:textColor="#8E8E93"
-            android:textSize="8.5dp" />
+            android:textSize="9.5dp" />
 
         <!-- 第一行两块 -->
         <LinearLayout
             android:id="@+id/w_row_1"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_height="0dp"
+            android:layout_marginTop="7dp"
+            android:layout_weight="1"
             android:orientation="horizontal">
 
             <LinearLayout
                 android:id="@+id/w_block_1"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_marginEnd="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_widget_block_blue"
+                android:gravity="center_vertical"
                 android:orientation="vertical"
-                android:paddingStart="7dp"
-                android:paddingEnd="7dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp">
 
@@ -97,7 +100,7 @@
                     android:maxLines="1"
                     android:text="数学课"
                     android:textColor="#1C1C1E"
-                    android:textSize="10.5dp"
+                    android:textSize="11.5dp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -109,19 +112,20 @@
                     android:paddingTop="1dp"
                     android:text="15:40 - 17:30"
                     android:textColor="#6E6E78"
-                    android:textSize="8dp" />
+                    android:textSize="9dp" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/w_block_2"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_marginStart="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_widget_block_pink"
+                android:gravity="center_vertical"
                 android:orientation="vertical"
-                android:paddingStart="7dp"
-                android:paddingEnd="7dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp">
 
@@ -134,7 +138,7 @@
                     android:maxLines="1"
                     android:text="思政课"
                     android:textColor="#1C1C1E"
-                    android:textSize="10.5dp"
+                    android:textSize="11.5dp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -146,7 +150,7 @@
                     android:paddingTop="1dp"
                     android:text="20:30 - 21:20"
                     android:textColor="#6E6E78"
-                    android:textSize="8dp" />
+                    android:textSize="9dp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -154,20 +158,22 @@
         <LinearLayout
             android:id="@+id/w_row_2"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="0dp"
             android:layout_marginTop="6dp"
+            android:layout_weight="1"
             android:orientation="horizontal">
 
             <LinearLayout
                 android:id="@+id/w_block_3"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_marginEnd="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_widget_block_blue"
+                android:gravity="center_vertical"
                 android:orientation="vertical"
-                android:paddingStart="7dp"
-                android:paddingEnd="7dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp">
 
@@ -180,7 +186,7 @@
                     android:maxLines="1"
                     android:text="语文课"
                     android:textColor="#1C1C1E"
-                    android:textSize="10.5dp"
+                    android:textSize="11.5dp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -192,19 +198,20 @@
                     android:paddingTop="1dp"
                     android:text="18:30 - 19:20"
                     android:textColor="#6E6E78"
-                    android:textSize="8dp" />
+                    android:textSize="9dp" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/w_block_4"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_marginStart="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_widget_block_pink"
+                android:gravity="center_vertical"
                 android:orientation="vertical"
-                android:paddingStart="7dp"
-                android:paddingEnd="7dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp">
 
@@ -217,7 +224,7 @@
                     android:maxLines="1"
                     android:text="英语课"
                     android:textColor="#1C1C1E"
-                    android:textSize="10.5dp"
+                    android:textSize="11.5dp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -229,7 +236,7 @@
                     android:paddingTop="1dp"
                     android:text="19:30 - 20:20"
                     android:textColor="#6E6E78"
-                    android:textSize="8dp" />
+                    android:textSize="9dp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
@@ -239,10 +246,10 @@
         android:layout_width="22dp"
         android:layout_height="22dp"
         android:layout_gravity="top|end"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="9dp"
         android:layout_marginEnd="12dp"
         android:background="@drawable/bg_widget_badge"
         android:contentDescription="@string/widget_name"
-        android:padding="4dp"
+        android:padding="3dp"
         android:src="@drawable/ic_widget_badge" />
 </FrameLayout>

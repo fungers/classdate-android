@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.zhixing.timetable.R
@@ -64,17 +65,17 @@ class TimetableWidgetSmallProvider : AppWidgetProvider() {
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_card_small)
             val m = WidgetMetrics.forSmall(manager, appWidgetId)
-            val d = context.resources.displayMetrics.density
 
-            TimetableWidgetProvider.applySize(views, R.id.w_s_title, m.title, d)
-            TimetableWidgetProvider.applySize(views, R.id.w_s_count, m.count, d)
-            TimetableWidgetProvider.applySize(views, R.id.w_s_unit, m.time, d)
-            TimetableWidgetProvider.applySize(views, R.id.w_s_subtitle, m.subtitle, d)
-            TimetableWidgetProvider.applySize(views, R.id.w_s_name_1, m.name, d)
-            TimetableWidgetProvider.applySize(views, R.id.w_s_name_2, m.name, d)
-            TimetableWidgetProvider.applySize(views, R.id.w_s_time_1, m.time, d)
-            TimetableWidgetProvider.applySize(views, R.id.w_s_time_2, m.time, d)
-            TimetableWidgetProvider.applySize(views, R.id.w_s_empty, m.subtitle, d)
+            // 2x2 保持 1.0.33 那版的手感（当时用户验收说「还可以」），不要跟着 4x2 一起动
+            views.setTextViewTextSize(R.id.w_s_title, TypedValue.COMPLEX_UNIT_DIP, m.title)
+            views.setTextViewTextSize(R.id.w_s_count, TypedValue.COMPLEX_UNIT_DIP, m.count)
+            views.setTextViewTextSize(R.id.w_s_unit, TypedValue.COMPLEX_UNIT_DIP, m.time)
+            views.setTextViewTextSize(R.id.w_s_subtitle, TypedValue.COMPLEX_UNIT_DIP, m.subtitle)
+            views.setTextViewTextSize(R.id.w_s_name_1, TypedValue.COMPLEX_UNIT_DIP, m.name)
+            views.setTextViewTextSize(R.id.w_s_name_2, TypedValue.COMPLEX_UNIT_DIP, m.name)
+            views.setTextViewTextSize(R.id.w_s_time_1, TypedValue.COMPLEX_UNIT_DIP, m.time)
+            views.setTextViewTextSize(R.id.w_s_time_2, TypedValue.COMPLEX_UNIT_DIP, m.time)
+            views.setTextViewTextSize(R.id.w_s_empty, TypedValue.COMPLEX_UNIT_DIP, m.subtitle)
 
             views.setTextViewText(R.id.w_s_title, "今日${snapshot.weekday}")
             views.setTextViewText(R.id.w_s_subtitle, snapshot.dateLabel)
