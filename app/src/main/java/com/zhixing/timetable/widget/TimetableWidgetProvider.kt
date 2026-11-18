@@ -114,13 +114,14 @@ class TimetableWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_card)
             val m = WidgetMetrics.forBig(manager, appWidgetId)
+            val d = context.resources.displayMetrics.density
 
-            views.setTextViewTextSize(R.id.w_title_prefix, TypedValue.COMPLEX_UNIT_DIP, m.title)
-            views.setTextViewTextSize(R.id.w_title_count, TypedValue.COMPLEX_UNIT_DIP, m.count)
-            views.setTextViewTextSize(R.id.w_title_suffix, TypedValue.COMPLEX_UNIT_DIP, m.title)
-            views.setTextViewTextSize(R.id.w_subtitle, TypedValue.COMPLEX_UNIT_DIP, m.subtitle)
-            NAME_IDS.forEach { views.setTextViewTextSize(it, TypedValue.COMPLEX_UNIT_DIP, m.name) }
-            TIME_IDS.forEach { views.setTextViewTextSize(it, TypedValue.COMPLEX_UNIT_DIP, m.time) }
+            applySize(views, R.id.w_title_prefix, m.title, d)
+            applySize(views, R.id.w_title_count, m.count, d)
+            applySize(views, R.id.w_title_suffix, m.title, d)
+            applySize(views, R.id.w_subtitle, m.subtitle, d)
+            NAME_IDS.forEach { applySize(views, it, m.name, d) }
+            TIME_IDS.forEach { applySize(views, it, m.time, d) }
 
             views.setTextViewText(R.id.w_subtitle, snapshot.dateLabel)
 
@@ -196,6 +197,16 @@ class TimetableWidgetProvider : AppWidgetProvider() {
             BLOCK_IDS.forEach { views.setViewVisibility(it, View.GONE) }
         }
 
+        /**
+         * 用「绝对像素」下发字号：dp → px 由我们自己算，不经过系统的字体缩放 / 显示大小缩放。
+         *
+         * 这一点很关键：ColorOS 桌面把卡片放在自己的进程里渲染，`sp` 会跟着系统字体放大，
+         * 连带把卡片撑爆。直接给 px 就彻底绕开缩放了。
+         */
+        internal fun applySize(views: RemoteViews, viewId: Int, dp: Float, density: Float) {
+            views.setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_PX, dp * density)
+        }
+
         internal fun bindClick(context: Context, views: RemoteViews, rootId: Int, requestCode: Int) {
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -233,20 +244,18 @@ internal class WidgetMetrics(
         }
 
         /**
-         * 4x2 长条：基准字号压得很小（14/17/10/12/9dp），宽度只允许 ±15% 的微调。
-         *
-         * 之前按宽度等比放大（最多能到 19dp）在真机上反而显得更大，
-         * 所以这里改成「小基准 + 极窄浮动区间」，宽卡也不会把字撑大。
+         * 4x2 长条：基准字号压到 12/15/8.5/10.5/8dp，宽度只允许 ±15% 微调。
+         * 数值参考 ColorOS 桌面卡片的紧凑感——标题不该占满一行，课块要小而密。
          */
         fun forBig(manager: AppWidgetManager, appWidgetId: Int): WidgetMetrics {
             val w = widthDp(manager, appWidgetId).takeIf { it > 0 } ?: 276
             val k = (w / 276f).coerceIn(0.9f, 1.15f)
             return WidgetMetrics(
-                title = 14f * k,
-                count = 17f * k,
-                subtitle = 10f * k,
-                name = 12f * k,
-                time = 9f * k
+                title = 12f * k,
+                count = 15f * k,
+                subtitle = 8.5f * k,
+                name = 10.5f * k,
+                time = 8f * k
             )
         }
 
