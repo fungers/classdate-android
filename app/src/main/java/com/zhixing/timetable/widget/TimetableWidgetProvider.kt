@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -18,8 +19,8 @@ import kotlinx.coroutines.launch
 /**
  * 桌面卡片 4x2：白底大圆角，「今日周三，还有 N 门课要上」+ 今天剩下的课（两列两行，最多 4 块）。
  *
- * 字号一律用 dp 单位下发（setTextViewTextSize + COMPLEX_UNIT_DIP），
- * 这样用户把系统字体调大也不会把卡撑变形、把课名截断。
+ * 字号不再写死，而是按「这个卡片实例的实际宽度」等比算出来（[WidgetMetrics]），
+ * 所以不管是系统字体缩放、ColorOS 的显示缩放、还是卡片被拉宽拉窄，字都不会溢出或截断。
  */
 class TimetableWidgetProvider : AppWidgetProvider() {
 
@@ -32,13 +33,31 @@ class TimetableWidgetProvider : AppWidgetProvider() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val views = buildBig(appContext)
-                appWidgetIds.forEach { appWidgetManager.updateAppWidget(it, views) }
+                val snapshot = WidgetSupport.load(appContext)
+                appWidgetIds.forEach { id ->
+                    runCatching {
+                        val views = buildBig(appContext, appWidgetManager, id, snapshot)
+                        appWidgetManager.updateAppWidget(id, views)
+                    }
+                }
             } catch (e: Exception) {
                 // 出错也不让系统卡在等待状态
             } finally {
                 pending.finish()
             }
+        }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        // 装完新版、改完时间/时区、开机后都主动重建一次，
+        // 免得桌面还挂着更新前的旧 RemoteViews（用户看到的「改完没变化」就是这么来的）
+        when (intent.action) {
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_DATE_CHANGED,
+            Intent.ACTION_BOOT_COMPLETED -> refresh(context)
         }
     }
 
@@ -57,25 +76,28 @@ class TimetableWidgetProvider : AppWidgetProvider() {
 
         private const val CLICK_REQUEST_CODE = 1001
 
-        /** 课表/设置一变就让两种尺寸的桌面卡片一起跟着更新 */
+        /** 课表/设置一变、或系统通知包更新时，让两种尺寸的卡片一起重建 */
         fun refresh(context: Context) {
             val appContext = context.applicationContext
             val manager = AppWidgetManager.getInstance(appContext) ?: return
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val bigIds = manager.getAppWidgetIds(
+                    val snapshot = WidgetSupport.load(appContext)
+                    manager.getAppWidgetIds(
                         ComponentName(appContext, TimetableWidgetProvider::class.java)
-                    )
-                    if (bigIds.isNotEmpty()) {
-                        val views = buildBig(appContext)
-                        bigIds.forEach { manager.updateAppWidget(it, views) }
+                    ).forEach { id ->
+                        runCatching {
+                            val views = buildBig(appContext, manager, id, snapshot)
+                            manager.updateAppWidget(id, views)
+                        }
                     }
-                    val smallIds = manager.getAppWidgetIds(
+                    manager.getAppWidgetIds(
                         ComponentName(appContext, TimetableWidgetSmallProvider::class.java)
-                    )
-                    if (smallIds.isNotEmpty()) {
-                        val views = TimetableWidgetSmallProvider.buildSmall(appContext)
-                        smallIds.forEach { manager.updateAppWidget(it, views) }
+                    ).forEach { id ->
+                        runCatching {
+                            val views = TimetableWidgetSmallProvider.buildSmall(appContext, manager, id, snapshot)
+                            manager.updateAppWidget(id, views)
+                        }
                     }
                 } catch (e: Exception) {
                     // 忽略：下一次系统定时刷新还会再来
@@ -84,17 +106,21 @@ class TimetableWidgetProvider : AppWidgetProvider() {
         }
 
         /** 4x2 卡片 */
-        private suspend fun buildBig(context: Context): RemoteViews {
-            val snapshot = WidgetSupport.load(context)
+        internal fun buildBig(
+            context: Context,
+            manager: AppWidgetManager,
+            appWidgetId: Int,
+            snapshot: WidgetSnapshot
+        ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_card)
+            val m = WidgetMetrics.forBig(manager, appWidgetId)
 
-            // 固定 dp 字号，不受系统字体缩放影响
-            views.setTextViewTextSize(R.id.w_title_prefix, TypedValue.COMPLEX_UNIT_DIP, 17f)
-            views.setTextViewTextSize(R.id.w_title_count, TypedValue.COMPLEX_UNIT_DIP, 20f)
-            views.setTextViewTextSize(R.id.w_title_suffix, TypedValue.COMPLEX_UNIT_DIP, 17f)
-            views.setTextViewTextSize(R.id.w_subtitle, TypedValue.COMPLEX_UNIT_DIP, 12f)
-            NAME_IDS.forEach { views.setTextViewTextSize(it, TypedValue.COMPLEX_UNIT_DIP, 15f) }
-            TIME_IDS.forEach { views.setTextViewTextSize(it, TypedValue.COMPLEX_UNIT_DIP, 11f) }
+            views.setTextViewTextSize(R.id.w_title_prefix, TypedValue.COMPLEX_UNIT_DIP, m.title)
+            views.setTextViewTextSize(R.id.w_title_count, TypedValue.COMPLEX_UNIT_DIP, m.count)
+            views.setTextViewTextSize(R.id.w_title_suffix, TypedValue.COMPLEX_UNIT_DIP, m.title)
+            views.setTextViewTextSize(R.id.w_subtitle, TypedValue.COMPLEX_UNIT_DIP, m.subtitle)
+            NAME_IDS.forEach { views.setTextViewTextSize(it, TypedValue.COMPLEX_UNIT_DIP, m.name) }
+            TIME_IDS.forEach { views.setTextViewTextSize(it, TypedValue.COMPLEX_UNIT_DIP, m.time) }
 
             views.setTextViewText(R.id.w_subtitle, snapshot.dateLabel)
 
@@ -182,5 +208,55 @@ class TimetableWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(rootId, pending)
         }
+    }
+}
+
+/**
+ * 按卡片实例的可用宽度换算字号。
+ *
+ * 为什么不写死 dp：ColorOS / 各家桌面给卡片的实际宽度差别很大（3 列到 5 列都可能），
+ * 写死一个字号总会在某个尺寸下溢出或显得过大。按宽度取百分比，任何宽度都协调。
+ */
+internal class WidgetMetrics(
+    val title: Float,
+    val count: Float,
+    val subtitle: Float,
+    val name: Float,
+    val time: Float
+) {
+    companion object {
+
+        private fun widthDp(manager: AppWidgetManager, appWidgetId: Int): Int {
+            val options: Bundle = manager.getAppWidgetOptions(appWidgetId)
+            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            return if (width > 0) width else 0
+        }
+
+        /** 4x2 长条：正常 4 列约 276dp */
+        fun forBig(manager: AppWidgetManager, appWidgetId: Int): WidgetMetrics {
+            val w = widthDp(manager, appWidgetId).takeIf { it > 0 } ?: 276
+            return WidgetMetrics(
+                title = clamp(w * 0.056f, 12f, 19f),
+                count = clamp(w * 0.066f, 14f, 22f),
+                subtitle = clamp(w * 0.041f, 9f, 13f),
+                name = clamp(w * 0.047f, 10.5f, 16f),
+                time = clamp(w * 0.036f, 8.5f, 12f)
+            )
+        }
+
+        /** 2x2 小方块：正常 2 列约 130dp */
+        fun forSmall(manager: AppWidgetManager, appWidgetId: Int): WidgetMetrics {
+            val w = widthDp(manager, appWidgetId).takeIf { it > 0 } ?: 130
+            return WidgetMetrics(
+                title = clamp(w * 0.100f, 10.5f, 15f),
+                count = clamp(w * 0.150f, 15f, 22f),
+                subtitle = clamp(w * 0.084f, 8.5f, 12f),
+                name = clamp(w * 0.098f, 9.5f, 14f),
+                time = clamp(w * 0.076f, 8f, 11f)
+            )
+        }
+
+        private fun clamp(value: Float, min: Float, max: Float): Float =
+            value.coerceIn(min, max)
     }
 }

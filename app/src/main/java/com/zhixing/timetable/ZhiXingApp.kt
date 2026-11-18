@@ -2,6 +2,7 @@ package com.zhixing.timetable
 
 import android.app.Application
 import com.zhixing.timetable.data.AppDatabase
+import com.zhixing.timetable.widget.TimetableWidgetProvider
 import java.io.File
 
 /**
@@ -20,6 +21,8 @@ class ZhiXingApp : Application() {
     override fun onCreate() {
         super.onCreate()
         cleanupUpdatePackagesAfterUpgrade()
+        // 每次进程启动顺手重建桌面卡片：升级后不用等系统那半小时的定时刷新
+        runCatching { TimetableWidgetProvider.refresh(this) }
     }
 
     /**

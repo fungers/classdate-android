@@ -3,6 +3,7 @@ package com.zhixing.timetable.widget
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
+import android.content.Intent
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -13,7 +14,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 桌面卡片 2x2：小方块，显示今天还剩几门 + 接下来两门课。
- * 字号同样固定用 dp，避免系统字体放大撑破布局。
+ * 字号同样按卡片实际宽度换算（[WidgetMetrics.forSmall]）。
  */
 class TimetableWidgetSmallProvider : AppWidgetProvider() {
 
@@ -26,8 +27,13 @@ class TimetableWidgetSmallProvider : AppWidgetProvider() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val views = buildSmall(appContext)
-                appWidgetIds.forEach { appWidgetManager.updateAppWidget(it, views) }
+                val snapshot = WidgetSupport.load(appContext)
+                appWidgetIds.forEach { id ->
+                    runCatching {
+                        val views = buildSmall(appContext, appWidgetManager, id, snapshot)
+                        appWidgetManager.updateAppWidget(id, views)
+                    }
+                }
             } catch (e: Exception) {
                 // 忽略
             } finally {
@@ -36,23 +42,39 @@ class TimetableWidgetSmallProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        when (intent.action) {
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_DATE_CHANGED,
+            Intent.ACTION_BOOT_COMPLETED -> TimetableWidgetProvider.refresh(context)
+        }
+    }
+
     companion object {
 
         private const val CLICK_REQUEST_CODE = 1002
 
-        internal suspend fun buildSmall(context: Context): RemoteViews {
-            val snapshot = WidgetSupport.load(context)
+        internal fun buildSmall(
+            context: Context,
+            manager: AppWidgetManager,
+            appWidgetId: Int,
+            snapshot: WidgetSnapshot
+        ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_card_small)
+            val m = WidgetMetrics.forSmall(manager, appWidgetId)
 
-            views.setTextViewTextSize(R.id.w_s_title, TypedValue.COMPLEX_UNIT_DIP, 13f)
-            views.setTextViewTextSize(R.id.w_s_count, TypedValue.COMPLEX_UNIT_DIP, 20f)
-            views.setTextViewTextSize(R.id.w_s_unit, TypedValue.COMPLEX_UNIT_DIP, 11f)
-            views.setTextViewTextSize(R.id.w_s_subtitle, TypedValue.COMPLEX_UNIT_DIP, 11f)
-            views.setTextViewTextSize(R.id.w_s_name_1, TypedValue.COMPLEX_UNIT_DIP, 13f)
-            views.setTextViewTextSize(R.id.w_s_name_2, TypedValue.COMPLEX_UNIT_DIP, 13f)
-            views.setTextViewTextSize(R.id.w_s_time_1, TypedValue.COMPLEX_UNIT_DIP, 10f)
-            views.setTextViewTextSize(R.id.w_s_time_2, TypedValue.COMPLEX_UNIT_DIP, 10f)
-            views.setTextViewTextSize(R.id.w_s_empty, TypedValue.COMPLEX_UNIT_DIP, 12f)
+            views.setTextViewTextSize(R.id.w_s_title, TypedValue.COMPLEX_UNIT_DIP, m.title)
+            views.setTextViewTextSize(R.id.w_s_count, TypedValue.COMPLEX_UNIT_DIP, m.count)
+            views.setTextViewTextSize(R.id.w_s_unit, TypedValue.COMPLEX_UNIT_DIP, m.time)
+            views.setTextViewTextSize(R.id.w_s_subtitle, TypedValue.COMPLEX_UNIT_DIP, m.subtitle)
+            views.setTextViewTextSize(R.id.w_s_name_1, TypedValue.COMPLEX_UNIT_DIP, m.name)
+            views.setTextViewTextSize(R.id.w_s_name_2, TypedValue.COMPLEX_UNIT_DIP, m.name)
+            views.setTextViewTextSize(R.id.w_s_time_1, TypedValue.COMPLEX_UNIT_DIP, m.time)
+            views.setTextViewTextSize(R.id.w_s_time_2, TypedValue.COMPLEX_UNIT_DIP, m.time)
+            views.setTextViewTextSize(R.id.w_s_empty, TypedValue.COMPLEX_UNIT_DIP, m.subtitle)
 
             views.setTextViewText(R.id.w_s_title, "今日${snapshot.weekday}")
             views.setTextViewText(R.id.w_s_subtitle, snapshot.dateLabel)
@@ -102,12 +124,7 @@ class TimetableWidgetSmallProvider : AppWidgetProvider() {
                 }
             }
 
-            TimetableWidgetProvider.bindClick(
-                context,
-                views,
-                R.id.w_s_root,
-                CLICK_REQUEST_CODE
-            )
+            TimetableWidgetProvider.bindClick(context, views, R.id.w_s_root, CLICK_REQUEST_CODE)
             return views
         }
     }
