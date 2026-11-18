@@ -232,15 +232,21 @@ internal class WidgetMetrics(
             return if (width > 0) width else 0
         }
 
-        /** 4x2 长条：正常 4 列约 276dp */
+        /**
+         * 4x2 长条：基准字号压得很小（14/17/10/12/9dp），宽度只允许 ±15% 的微调。
+         *
+         * 之前按宽度等比放大（最多能到 19dp）在真机上反而显得更大，
+         * 所以这里改成「小基准 + 极窄浮动区间」，宽卡也不会把字撑大。
+         */
         fun forBig(manager: AppWidgetManager, appWidgetId: Int): WidgetMetrics {
             val w = widthDp(manager, appWidgetId).takeIf { it > 0 } ?: 276
+            val k = (w / 276f).coerceIn(0.9f, 1.15f)
             return WidgetMetrics(
-                title = clamp(w * 0.056f, 12f, 19f),
-                count = clamp(w * 0.066f, 14f, 22f),
-                subtitle = clamp(w * 0.041f, 9f, 13f),
-                name = clamp(w * 0.047f, 10.5f, 16f),
-                time = clamp(w * 0.036f, 8.5f, 12f)
+                title = 14f * k,
+                count = 17f * k,
+                subtitle = 10f * k,
+                name = 12f * k,
+                time = 9f * k
             )
         }
 
