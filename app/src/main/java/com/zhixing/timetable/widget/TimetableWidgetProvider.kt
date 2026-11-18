@@ -259,15 +259,17 @@ internal class WidgetMetrics(
             )
         }
 
-        /** 2x2 小方块：正常 2 列约 130dp */
+        /**
+         * 2x2 小方块：回到 1.0.31 用户验收通过的固定值（13 / 20 / 11 / 11 / 13 / 10dp），
+         * 不再按宽度换算 —— 之前那套 clamp 在 ColorOS 上算出来的值偏大，排版会挤。
+         */
         fun forSmall(manager: AppWidgetManager, appWidgetId: Int): WidgetMetrics {
-            val w = widthDp(manager, appWidgetId).takeIf { it > 0 } ?: 130
             return WidgetMetrics(
-                title = clamp(w * 0.100f, 10.5f, 15f),
-                count = clamp(w * 0.150f, 15f, 22f),
-                subtitle = clamp(w * 0.084f, 8.5f, 12f),
-                name = clamp(w * 0.098f, 9.5f, 14f),
-                time = clamp(w * 0.076f, 8f, 11f)
+                title = 13f,
+                count = 20f,
+                subtitle = 11f,
+                name = 13f,
+                time = 10f
             )
         }
 

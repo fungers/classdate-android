@@ -69,7 +69,7 @@ class TimetableWidgetSmallProvider : AppWidgetProvider() {
             // 2x2 保持 1.0.33 那版的手感（当时用户验收说「还可以」），不要跟着 4x2 一起动
             views.setTextViewTextSize(R.id.w_s_title, TypedValue.COMPLEX_UNIT_DIP, m.title)
             views.setTextViewTextSize(R.id.w_s_count, TypedValue.COMPLEX_UNIT_DIP, m.count)
-            views.setTextViewTextSize(R.id.w_s_unit, TypedValue.COMPLEX_UNIT_DIP, m.time)
+            views.setTextViewTextSize(R.id.w_s_unit, TypedValue.COMPLEX_UNIT_DIP, 11f)
             views.setTextViewTextSize(R.id.w_s_subtitle, TypedValue.COMPLEX_UNIT_DIP, m.subtitle)
             views.setTextViewTextSize(R.id.w_s_name_1, TypedValue.COMPLEX_UNIT_DIP, m.name)
             views.setTextViewTextSize(R.id.w_s_name_2, TypedValue.COMPLEX_UNIT_DIP, m.name)
