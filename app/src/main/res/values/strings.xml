@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">智行课程表</string>
-    <string name="widget_name">今日课程卡片</string>
-    <string name="widget_desc">在桌面上一眼看到今天还有几门课、几点上什么</string>
+    <string name="widget_name">今日课程卡片 · 4x2</string>
+    <string name="widget_desc">4x2 长条卡片：今天还有几门课、分别几点上什么</string>
+    <string name="widget_small_name">今日课程卡片 · 2x2</string>
+    <string name="widget_small_desc">2x2 小方块：今天还剩几门课，接下来两门是什么</string>
 </resources>

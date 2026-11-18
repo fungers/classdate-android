@@ -1,6 +1,9 @@
 package com.zhixing.timetable.ui
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
@@ -75,6 +78,8 @@ import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.SectionTimes
 import com.zhixing.timetable.util.WeekUtils
 import com.zhixing.timetable.vm.TimetableUiState
+import com.zhixing.timetable.widget.TimetableWidgetProvider
+import com.zhixing.timetable.widget.TimetableWidgetSmallProvider
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -293,6 +298,35 @@ fun SettingsScreen(
                                 } else {
                                     testPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
+                            },
+                            showDivider = false
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+
+                    SectionLabel("桌面卡片")
+                    SettingsCard {
+                        NavRow(
+                            title = "添加 4x2 长条卡片",
+                            subtitle = "两列两行，显示今天剩下的课（最多 4 门）",
+                            onClick = {
+                                pinWidget(
+                                    context,
+                                    TimetableWidgetProvider::class.java,
+                                    "今日课程卡片 · 4x2"
+                                )
+                            }
+                        )
+                        ItemDivider()
+                        NavRow(
+                            title = "添加 2x2 小方块",
+                            subtitle = "只显示今天还剩几门课 + 接下来两门",
+                            onClick = {
+                                pinWidget(
+                                    context,
+                                    TimetableWidgetSmallProvider::class.java,
+                                    "今日课程卡片 · 2x2"
+                                )
                             },
                             showDivider = false
                         )
@@ -663,8 +697,30 @@ private fun FontScaleRow(selected: Float, onSelect: (Float) -> Unit) {
     }
 }
 
-/* ---------------------------------------------------------------- 关于页 */
+/**
+ * 一键把桌面卡片钉到主屏幕：系统会弹「添加到主屏幕」的确认框，比在小组件列表里翻半天快。
+ * 桌面不支持（少数第三方 Launcher）就提示去列表里手动加。
+ */
+private fun pinWidget(context: Context, providerClass: Class<*>, label: String) {
+    val manager = AppWidgetManager.getInstance(context)
+    if (!manager.isRequestPinAppWidgetSupported) {
+        Toast.makeText(
+            context,
+            "这个桌面不支持一键添加，长按桌面空白处，从小组件列表里选「$label」",
+            Toast.LENGTH_LONG
+        ).show()
+        return
+    }
+    val provider = ComponentName(context, providerClass)
+    val requested = manager.requestPinAppWidget(provider, null, null)
+    Toast.makeText(
+        context,
+        if (requested) "在弹窗里点「添加」，卡片就上桌面了" else "没弹出来，长按桌面空白处手动加一下吧",
+        Toast.LENGTH_SHORT
+    ).show()
+}
 
+/* ---------------------------------------------------------------- 关于页 */
 @Composable
 internal fun AboutDialog(onDismiss: () -> Unit) {
     val colors = MaterialTheme.colorScheme
