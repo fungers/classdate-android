@@ -35,6 +35,7 @@ object ClassReminderScheduler {
     const val EXTRA_ROOM = "extra_room"
     const val EXTRA_START_MILLIS = "extra_start_millis"
     const val EXTRA_END_MILLIS = "extra_end_millis"
+    const val EXTRA_BREAK_START = "extra_break_start"
 
     /** 课后自动切下一节时用的静默标记：不打铃、不弹横幅，只是把内容换掉 */
     const val EXTRA_SILENT = "extra_silent"
@@ -100,11 +101,16 @@ object ClassReminderScheduler {
                     WeekUtils.csvToWeeks(course.weeks).contains(week)
             }
             // 按节次排一下，方便找到「这一节的下一节」
-            val sortedCourses = dayCourses.sortedBy { it.startSection }
+            val sortedCourses = ReminderTiming.sectionCourses(dayCourses, sectionTimes.size)
             for ((courseIndex, course) in sortedCourses.withIndex()) {
                 val (startMillis, endMillis) = ReminderTiming.courseWindow(
                     date, course.startSection, course.endSection, sectionTimes
                 ) ?: continue
+                val previous = sortedCourses.getOrNull(courseIndex - 1)
+                val previousEnd = previous?.let {
+                    ReminderTiming.courseWindow(date, it.startSection, it.endSection, sectionTimes)?.second
+                }
+                val breakStart = ReminderTiming.breakStart(previousEnd, startMillis)
 
                 // 每节课排四个时刻：20 分钟弹胶囊，5 / 1 分钟刷新胶囊上的教室和进度，0 切成「正在上课」。
                 // 万一前面那次被系统延后错过了，后面几次照样能把通知补上。
@@ -122,6 +128,8 @@ object ClassReminderScheduler {
                         putExtra(EXTRA_ROOM, course.room)
                         putExtra(EXTRA_START_MILLIS, startMillis)
                         putExtra(EXTRA_END_MILLIS, endMillis)
+                        putExtra(EXTRA_BREAK_START, breakStart)
+                        putExtra(EXTRA_SILENT, breakStart > 0L)
                     }
                     val pending = PendingIntent.getBroadcast(
                         context,
@@ -143,7 +151,7 @@ object ClassReminderScheduler {
                         val (nextStartMillis, nextEndMillis) = nextWindow
                         val gap = nextStartMillis - endMillis
                         if (gap in 0..ReminderSession.PRE_MS) {
-                            val triggerAt = endMillis + 30_000L
+                            val triggerAt = endMillis + 100L
                             val requestCode = requestCode(date, next.startSection, HANDOVER_SLOT)
                             if (triggerAt > now && codes.add(requestCode)) {
                                 val intent =
@@ -154,6 +162,7 @@ object ClassReminderScheduler {
                                         putExtra(EXTRA_ROOM, next.room)
                                         putExtra(EXTRA_START_MILLIS, nextStartMillis)
                                         putExtra(EXTRA_END_MILLIS, nextEndMillis)
+                                        putExtra(EXTRA_BREAK_START, endMillis)
                                         putExtra(EXTRA_SILENT, true)
                                     }
                                 val pending = PendingIntent.getBroadcast(
@@ -251,6 +260,9 @@ object ClassReminderScheduler {
         if (!prefs.reminderEnabled) return
         val now = System.currentTimeMillis()
         val session = liveSessionAt(now, prefs, courses) ?: return
+        LiveSessionStore(context).load()?.takeIf { it.id != session.id }?.let {
+            context.getSystemService(android.app.NotificationManager::class.java)?.cancel(it.id)
+        }
         LiveSessionStore(context).save(session)
         ClassLiveService.start(context)
     }
@@ -272,18 +284,23 @@ object ClassReminderScheduler {
         for (dayOffset in intArrayOf(-1, 0, 1)) {
             val date = LocalDate.now().plusDays(dayOffset.toLong())
             val week = WeekUtils.weekOf(startDate, date)
-            for (course in courses) {
-                if (course.dayOfWeek != date.dayOfWeek.value) continue
-                if (!WeekUtils.csvToWeeks(course.weeks).contains(week)) continue
+            val dayCourses = ReminderTiming.sectionCourses(courses.filter {
+                it.dayOfWeek == date.dayOfWeek.value && WeekUtils.csvToWeeks(it.weeks).contains(week)
+            }, sectionTimes.size)
+            for ((index, course) in dayCourses.withIndex()) {
                 val (startMillis, endMillis) = ReminderTiming.courseWindow(
                     date, course.startSection, course.endSection, sectionTimes
                 ) ?: continue
+                val previousEnd = dayCourses.getOrNull(index - 1)?.let {
+                    ReminderTiming.courseWindow(date, it.startSection, it.endSection, sectionTimes)?.second
+                }
                 candidates += ReminderSession(
                     id = notifyId(date, course.startSection),
                     courseName = course.name,
                     room = course.room,
                     startMillis = startMillis,
-                    endMillis = endMillis
+                    endMillis = endMillis,
+                    breakStartMillis = ReminderTiming.breakStart(previousEnd, startMillis)
                 )
             }
         }

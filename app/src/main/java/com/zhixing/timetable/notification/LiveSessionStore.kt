@@ -15,8 +15,11 @@ data class ReminderSession(
     val courseName: String,
     val room: String,
     val startMillis: Long,
-    val endMillis: Long
+    val endMillis: Long,
+    val breakStartMillis: Long = 0L
 ) {
+    fun onBreakAt(now: Long): Boolean = breakStartMillis > 0L &&
+        now >= breakStartMillis && now < startMillis
     /** 下课后再多留一会儿，给「下课」一点缓冲 */
     val endSafe: Long get() = endMillis.coerceAtLeast(startMillis + 60_000L)
 
@@ -46,6 +49,7 @@ class LiveSessionStore(context: Context) {
             put("room", session.room)
             put("startMillis", session.startMillis)
             put("endMillis", session.endMillis)
+            put("breakStartMillis", session.breakStartMillis)
         }
         sp.edit().putString(KEY_SESSION, json.toString()).apply()
     }
@@ -61,7 +65,8 @@ class LiveSessionStore(context: Context) {
                 courseName = obj.optString("course"),
                 room = obj.optString("room"),
                 startMillis = start,
-                endMillis = obj.optLong("endMillis", start + 45 * 60_000L)
+                endMillis = obj.optLong("endMillis", start + 45 * 60_000L),
+                breakStartMillis = obj.optLong("breakStartMillis", 0L)
             )
         } catch (_: Exception) {
             null

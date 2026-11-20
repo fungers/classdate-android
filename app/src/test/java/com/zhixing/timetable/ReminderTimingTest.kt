@@ -2,6 +2,7 @@ package com.zhixing.timetable
 
 import com.zhixing.timetable.notification.ReminderSession
 import com.zhixing.timetable.notification.ReminderTiming
+import com.zhixing.timetable.data.CourseEntity
 import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.SectionTimes
 import java.time.LocalDate
@@ -66,5 +67,43 @@ class ReminderTimingTest {
     @Test fun endedSessionWaitsForCleanupInsteadOfCountingZero() {
         val end = at(10, 40)
         assertEquals(at(10, 42), ReminderTiming.nextRefreshAt(at(10, 0), end, end))
+    }
+
+    private fun course(start: Int, end: Int) = CourseEntity(
+        name = "测试课程", teacher = "老师", room = "2教105", campus = "罗文",
+        dayOfWeek = 5, startSection = start, endSection = end,
+        weeksRaw = "1-20周", weeks = "1,2", colorKey = "测试课程"
+    )
+
+    @Test fun consecutiveClassUsesFortyMinuteLessonsAndTenMinuteBreak() {
+        val sections = ReminderTiming.sectionCourses(listOf(course(3, 4)), SectionTimes.DEFAULT.size)
+        assertEquals(listOf(3, 4), sections.map { it.startSection })
+        val windows = sections.map {
+            ReminderTiming.courseWindow(date, it.startSection, it.endSection, SectionTimes.DEFAULT, zone)!!
+        }
+        assertEquals(40 * 60_000L, windows[0].second - windows[0].first)
+        assertEquals(10 * 60_000L, windows[1].first - windows[0].second)
+        assertEquals(40 * 60_000L, windows[1].second - windows[1].first)
+        val session = ReminderSession(2, "测试课程", "2教105", windows[1].first,
+            windows[1].second, ReminderTiming.breakStart(windows[0].second, windows[1].first))
+        assertFalse(session.onBreakAt(at(10, 20) - 1))
+        assertTrue(session.onBreakAt(at(10, 20)))
+        assertTrue(session.onBreakAt(at(10, 30) - 1))
+        assertFalse(session.onBreakAt(at(10, 30)))
+        assertEquals(at(10, 30) + 100,
+            ReminderTiming.nextRefreshAt(session.startMillis, session.endSafe, at(10, 29)))
+    }
+
+    @Test fun lunchBreakDoesNotStayInShortBreakState() {
+        assertEquals(0L, ReminderTiming.breakStart(at(12, 0), at(14, 30)))
+        assertEquals(0L, ReminderTiming.breakStart(null, at(10, 30)))
+        assertEquals(0L, ReminderTiming.breakStart(at(11, 0), at(10, 30)))
+    }
+
+    @Test fun splittingDoesNotChangeTimetableOrAcceptInvalidSections() {
+        val original = course(3, 5)
+        assertEquals(3, ReminderTiming.sectionCourses(listOf(original), 11).size)
+        assertEquals(5, original.endSection)
+        assertTrue(ReminderTiming.sectionCourses(listOf(course(0, 2), course(3, 12)), 11).isEmpty())
     }
 }
