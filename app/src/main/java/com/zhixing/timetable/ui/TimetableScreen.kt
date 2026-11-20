@@ -360,8 +360,7 @@ private fun TimetableHeader(
         ) {
             IconButton(
                 onClick = onOpenDrawer,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))
-                    .background(colors.surfaceVariant.copy(alpha = 0.65f))
+                modifier = Modifier.size(40.dp)
             ) {
                 Icon(Icons.Default.Menu, contentDescription = "设置", tint = colors.onSurface)
             }
@@ -442,10 +441,14 @@ private fun TimetableHeader(
                 }
             }
 
-            // 已经在当前周了，「今天」就没必要占位置
-            if (state.selectedWeek != state.currentWeek && !compactHeader) {
-                TextButton(onClick = onToday, contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.width(48.dp)) {
-                    Text("今天", maxLines = 1, fontSize = 12.sp, color = colors.primary)
+            // 保留固定操作宽度，切入/离开本周时不挤动周次和两侧按钮。
+            if (!compactHeader) {
+                Box(Modifier.width(48.dp).height(44.dp), contentAlignment = Alignment.Center) {
+                    if (state.selectedWeek != state.currentWeek) {
+                        TextButton(onClick = onToday, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("今天", maxLines = 1, fontSize = 12.sp, color = colors.primary)
+                        }
+                    }
                 }
             }
 
@@ -578,13 +581,18 @@ private fun TimetableHeader(
                 }
             }
         }
-        if (compactHeader && state.selectedWeek != state.currentWeek) {
-            TextButton(
-                onClick = onToday,
-                modifier = Modifier.align(Alignment.End).padding(end = 12.dp).height(32.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-            ) {
-                Text("回到本周", fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
+        // 小屏操作区高度固定，滑动停稳后显示按钮时不推移表头和网格。
+        if (compactHeader) {
+            Box(Modifier.fillMaxWidth().height(32.dp)) {
+                if (state.selectedWeek != state.currentWeek) {
+                    TextButton(
+                        onClick = onToday,
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                    ) {
+                        Text("回到本周", fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
+                    }
+                }
             }
         }
     }
@@ -921,19 +929,11 @@ private fun CourseCard(
         val teacherReserved =
             if (span >= 2 && course.teacher.isNotBlank()) roomLine else 0.dp
         val tagReserved = if (ghost) with(density) { 8.5.sp.toDp() } else 0.dp
-        val decorationReserved = if (span >= 2) 8.dp else 2.dp
-        val nameLines = ((maxHeight - decorationReserved - roomLine * 2 - teacherReserved - tagReserved) / nameLine)
+        val nameLines = ((maxHeight - 2.dp - roomLine * 2 - teacherReserved - tagReserved) / nameLine)
             .toInt()
             .coerceIn(1, 14)
 
         Column {
-            if (span >= 2) {
-                Box(
-                    Modifier.padding(bottom = 4.dp).width(14.dp).height(2.dp)
-                        .clip(CircleShape)
-                        .background(nameColor.copy(alpha = if (ghost) 0.18f else 0.35f))
-                )
-            }
             Text(
                 text = course.name,
                 fontSize = 9.5.sp,
