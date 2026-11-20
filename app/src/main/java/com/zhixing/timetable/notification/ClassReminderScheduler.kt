@@ -1,0 +1,378 @@
+package com.zhixing.timetable.notification
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.zhixing.timetable.AppPrefs
+import com.zhixing.timetable.data.CourseEntity
+import com.zhixing.timetable.util.WeekUtils
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * 上课提醒的闹钟调度。
+ *
+ * 每次打开 App、课表刷新、改作息时间、开关提醒都会重排一遍：
+ * 先取消上一批闹钟，再给未来 8 天里每一节有课的课排一个「上课前 20 分钟」的闹钟，
+ * 最后补一个每天 00:10 的刷新闹钟，保证 App 几天没打开也照样提醒。
+ */
+object ClassReminderScheduler {
+
+    const val ACTION_CLASS_REMINDER = "com.zhixing.timetable.action.CLASS_REMINDER"
+    const val ACTION_DAILY_REFRESH = "com.zhixing.timetable.action.DAILY_REFRESH"
+
+    /** 5 分钟一次的看门狗：把被划掉/被杀掉的常驻服务拉回来 */
+    const val ACTION_LIVE_WATCHDOG = "com.zhixing.timetable.action.LIVE_WATCHDOG"
+
+    /** 每分钟把胶囊数字推到下一分钟，服务被杀也能靠它醒一次 */
+    const val ACTION_LIVE_TICK = "com.zhixing.timetable.action.LIVE_TICK"
+
+    const val EXTRA_ID = "extra_id"
+    const val EXTRA_COURSE = "extra_course"
+    const val EXTRA_ROOM = "extra_room"
+    const val EXTRA_START_MILLIS = "extra_start_millis"
+    const val EXTRA_END_MILLIS = "extra_end_millis"
+
+    /** 课后自动切下一节时用的静默标记：不打铃、不弹横幅，只是把内容换掉 */
+    const val EXTRA_SILENT = "extra_silent"
+
+    /**
+     * 每节课要排的几个时刻（分钟，相对上课时间）：
+     * 20 分钟弹胶囊，5 分钟和 1 分钟各刷新一次胶囊上的短文案，0 是正式上课。
+     * 四个时刻用同一个通知 id，相当于同一条通知被就地更新，不会堆成四条。
+     */
+    private val OFFSET_MINUTES = intArrayOf(ClassReminder.LEAD_MINUTES, 5, 1, 0)
+
+    private const val DAILY_REFRESH_REQUEST = 9910
+
+    /** 看门狗闹钟的 requestCode，跟每日刷新错开 */
+    private const val WATCHDOG_REQUEST = 9921
+    private const val LIVE_TICK_REQUEST = 9922
+
+    /** 看门狗间隔：5 分钟 */
+    const val WATCHDOG_INTERVAL_MS = 5 * 60_000L
+
+    /** 往后排几天：App 一周内至少会打开一次，配合每日刷新就够连上了 */
+    private const val DAYS_AHEAD = 8
+
+    /** 课后切换用的 requestCode 槽位，跟课前四个时刻错开 */
+    private const val HANDOVER_SLOT = 5
+
+    fun reschedule(context: Context, prefs: AppPrefs, courses: List<CourseEntity>) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        cancelPending(context, am, prefs)
+
+        if (!prefs.reminderEnabled) {
+            cancelDailyRefresh(context, am)
+            cancelWatchdog(context)
+            // 关掉提醒时把已经在展示的那条也撤掉，不然它要挂到下课才走
+            LiveSessionStore(context).load()?.let { session ->
+                context.getSystemService(android.app.NotificationManager::class.java)
+                    ?.cancel(session.id)
+            }
+            LiveSessionStore(context).clear()
+            return
+        }
+
+        val semesterStart = prefs.semesterStart
+        if (semesterStart <= 0L || courses.isEmpty()) {
+            // 还没同步过课表，只留每日刷新，等课表来了自己补上
+            scheduleDailyRefresh(context, am)
+            return
+        }
+
+        val startDate = Instant.ofEpochMilli(semesterStart)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+        val sectionTimes = prefs.sectionTimes
+        val now = System.currentTimeMillis()
+        val today = LocalDate.now()
+        val codes = mutableSetOf<Int>()
+
+        for (offset in 0 until DAYS_AHEAD) {
+            val date = today.plusDays(offset.toLong())
+            val week = WeekUtils.weekOf(startDate, date)
+            val dayCourses = courses.filter { course ->
+                course.dayOfWeek == date.dayOfWeek.value &&
+                    WeekUtils.csvToWeeks(course.weeks).contains(week)
+            }
+            // 按节次排一下，方便找到「这一节的下一节」
+            val sortedCourses = dayCourses.sortedBy { it.startSection }
+            for ((courseIndex, course) in sortedCourses.withIndex()) {
+                val (startMillis, endMillis) = ReminderTiming.courseWindow(
+                    date, course.startSection, course.endSection, sectionTimes
+                ) ?: continue
+
+                // 每节课排四个时刻：20 分钟弹胶囊，5 / 1 分钟刷新胶囊上的教室和进度，0 切成「正在上课」。
+                // 万一前面那次被系统延后错过了，后面几次照样能把通知补上。
+                OFFSET_MINUTES.forEachIndexed { slot, offsetMinutes ->
+                    val triggerAt = startMillis - offsetMinutes * 60_000L
+                    if (triggerAt <= now) return@forEachIndexed
+
+                    val requestCode = requestCode(date, course.startSection, slot)
+                    if (!codes.add(requestCode)) return@forEachIndexed
+
+                    val intent = Intent(context, ClassReminderReceiver::class.java).apply {
+                        action = ACTION_CLASS_REMINDER
+                        putExtra(EXTRA_ID, notifyId(date, course.startSection))
+                        putExtra(EXTRA_COURSE, course.name)
+                        putExtra(EXTRA_ROOM, course.room)
+                        putExtra(EXTRA_START_MILLIS, startMillis)
+                        putExtra(EXTRA_END_MILLIS, endMillis)
+                    }
+                    val pending = PendingIntent.getBroadcast(
+                        context,
+                        requestCode,
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    setAlarm(am, triggerAt, pending)
+                }
+
+                // 课后衔接：下课那一刻把胶囊内容换成下一节，倒计时从「X分上课」接着走。
+                // 下一门已进入课前 20 分钟窗口才衔接，更长的课间等正常提醒。
+                val next = sortedCourses.getOrNull(courseIndex + 1)
+                if (next != null) {
+                    val nextWindow = ReminderTiming.courseWindow(
+                        date, next.startSection, next.endSection, sectionTimes
+                    )
+                    if (nextWindow != null) {
+                        val (nextStartMillis, nextEndMillis) = nextWindow
+                        val gap = nextStartMillis - endMillis
+                        if (gap in 0..ReminderSession.PRE_MS) {
+                            val triggerAt = endMillis + 30_000L
+                            val requestCode = requestCode(date, next.startSection, HANDOVER_SLOT)
+                            if (triggerAt > now && codes.add(requestCode)) {
+                                val intent =
+                                    Intent(context, ClassReminderReceiver::class.java).apply {
+                                        action = ACTION_CLASS_REMINDER
+                                        putExtra(EXTRA_ID, notifyId(date, next.startSection))
+                                        putExtra(EXTRA_COURSE, next.name)
+                                        putExtra(EXTRA_ROOM, next.room)
+                                        putExtra(EXTRA_START_MILLIS, nextStartMillis)
+                                        putExtra(EXTRA_END_MILLIS, nextEndMillis)
+                                        putExtra(EXTRA_SILENT, true)
+                                    }
+                                val pending = PendingIntent.getBroadcast(
+                                    context,
+                                    requestCode,
+                                    intent,
+                                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                                )
+                                setAlarm(am, triggerAt, pending)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        prefs.pendingAlarmCodes = codes.joinToString(",")
+        scheduleDailyRefresh(context, am)
+        // 顺便看一下「现在」是不是正在某节课的窗口里：是的话把常驻服务拉起来
+        syncLiveSession(context, prefs, courses)
+    }
+
+    /**
+     * 5 分钟一次的看门狗。
+     *
+     * 常驻服务被系统杀掉、或者 App 被划掉之后，靠这个闹钟每 5 分钟尝试把服务拉回来，
+     * 服务一回来流体云就重新出现。服务和看门狗都会互相续命，所以不至于断掉。
+     */
+    fun armWatchdog(context: Context, delayMs: Long = WATCHDOG_INTERVAL_MS) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val intent = Intent(context, ClassReminderReceiver::class.java)
+            .setAction(ACTION_LIVE_WATCHDOG)
+        val pending = PendingIntent.getBroadcast(
+            context,
+            WATCHDOG_REQUEST,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val triggerAt = System.currentTimeMillis() + delayMs
+        setAlarm(am, triggerAt, pending)
+    }
+
+    /**
+     * 每分钟的胶囊刷新闹钟。
+     *
+     * 胶囊上的「X分上课 / X分下课」是静态文字，系统不会替它数秒，只能到点重发通知。
+     * 用精确闹钟唤醒，服务被划掉、被冻结也能在下一分钟把数字推上去，不依赖进程常驻。
+     */
+    fun armLiveTick(context: Context, atMillis: Long) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val intent = Intent(context, ClassReminderReceiver::class.java)
+            .setAction(ACTION_LIVE_TICK)
+        val pending = PendingIntent.getBroadcast(
+            context,
+            LIVE_TICK_REQUEST,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        setAlarm(am, atMillis, pending)
+    }
+
+    fun cancelLiveTick(context: Context) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val intent = Intent(context, ClassReminderReceiver::class.java)
+            .setAction(ACTION_LIVE_TICK)
+        val pending = PendingIntent.getBroadcast(
+            context,
+            LIVE_TICK_REQUEST,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) ?: return
+        am.cancel(pending)
+        pending.cancel()
+    }
+
+    fun cancelWatchdog(context: Context) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val intent = Intent(context, ClassReminderReceiver::class.java)
+            .setAction(ACTION_LIVE_WATCHDOG)
+        val pending = PendingIntent.getBroadcast(
+            context,
+            WATCHDOG_REQUEST,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) ?: return
+        am.cancel(pending)
+        pending.cancel()
+    }
+
+    /**
+     * 找出现在该展示的那节课，存成会话并拉起常驻服务。
+     * 正在上的优先；没有正在上的，就看 20 分钟内会不会上课。
+     */
+    fun syncLiveSession(context: Context, prefs: AppPrefs, courses: List<CourseEntity>) {
+        if (!prefs.reminderEnabled) return
+        val now = System.currentTimeMillis()
+        val session = liveSessionAt(now, prefs, courses) ?: return
+        LiveSessionStore(context).save(session)
+        ClassLiveService.start(context)
+    }
+
+    private fun liveSessionAt(
+        now: Long,
+        prefs: AppPrefs,
+        courses: List<CourseEntity>
+    ): ReminderSession? {
+        val semesterStart = prefs.semesterStart
+        if (semesterStart <= 0L || courses.isEmpty()) return null
+        val startDate = Instant.ofEpochMilli(semesterStart)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+        val sectionTimes = prefs.sectionTimes
+        val candidates = mutableListOf<ReminderSession>()
+
+        // 昨天也看一眼，防止跨零点的课
+        for (dayOffset in intArrayOf(-1, 0, 1)) {
+            val date = LocalDate.now().plusDays(dayOffset.toLong())
+            val week = WeekUtils.weekOf(startDate, date)
+            for (course in courses) {
+                if (course.dayOfWeek != date.dayOfWeek.value) continue
+                if (!WeekUtils.csvToWeeks(course.weeks).contains(week)) continue
+                val (startMillis, endMillis) = ReminderTiming.courseWindow(
+                    date, course.startSection, course.endSection, sectionTimes
+                ) ?: continue
+                candidates += ReminderSession(
+                    id = notifyId(date, course.startSection),
+                    courseName = course.name,
+                    room = course.room,
+                    startMillis = startMillis,
+                    endMillis = endMillis
+                )
+            }
+        }
+        if (candidates.isEmpty()) return null
+
+        // 正在上的（最新的那节）优先，否则看最早要上的那节
+        val ongoing = candidates
+            .filter { now >= it.startMillis && now < it.endSafe }
+            .maxByOrNull { it.startMillis }
+        if (ongoing != null) return ongoing
+        val upcoming = candidates
+            .filter { now < it.startMillis && now >= it.startMillis - ReminderSession.PRE_MS }
+            .minByOrNull { it.startMillis }
+        if (upcoming != null) return upcoming
+        return candidates.filter { now >= it.endSafe && it.activeAt(now) }
+            .maxByOrNull { it.endSafe }
+    }
+
+    /**
+     * 通知 id：日期（epochDay）×100 + 节次。
+     * 同一节课的四个闹钟都往这一个 id 上更新，用户只会看到一条通知。
+     */
+    private fun notifyId(date: LocalDate, section: Int): Int =
+        date.toEpochDay().toInt() * 100 + section
+
+    /**
+     * 闹钟的 requestCode：日期（epochDay）×10000 + 节次×10 + 时刻序号。
+     * 四个时刻各自独立，互不覆盖；int 上限远远够用，也不会和每日刷新撞号。
+     */
+    private fun requestCode(date: LocalDate, section: Int, slot: Int): Int =
+        date.toEpochDay().toInt() * 10_000 + section * 10 + slot
+
+    private fun setAlarm(am: AlarmManager, triggerAtMillis: Long, pending: PendingIntent) {
+        if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+        } else {
+            // 用户没给「闹钟和提醒」权限时退一步：系统会在省电窗口里补发，可能晚几分钟
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+        }
+    }
+
+    private fun scheduleDailyRefresh(context: Context, am: AlarmManager) {
+        val nextRefresh = LocalDate.now()
+            .plusDays(1)
+            .atTime(0, 10)
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        val intent = Intent(context, ClassReminderReceiver::class.java)
+            .setAction(ACTION_DAILY_REFRESH)
+        val pending = PendingIntent.getBroadcast(
+            context,
+            DAILY_REFRESH_REQUEST,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextRefresh, pending)
+    }
+
+    private fun cancelDailyRefresh(context: Context, am: AlarmManager) {
+        val intent = Intent(context, ClassReminderReceiver::class.java)
+            .setAction(ACTION_DAILY_REFRESH)
+        val pending = PendingIntent.getBroadcast(
+            context,
+            DAILY_REFRESH_REQUEST,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) ?: return
+        am.cancel(pending)
+        pending.cancel()
+    }
+
+    private fun cancelPending(context: Context, am: AlarmManager, prefs: AppPrefs) {
+        val codes = prefs.pendingAlarmCodes
+            .split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+        for (code in codes) {
+            val intent = Intent(context, ClassReminderReceiver::class.java)
+                .setAction(ACTION_CLASS_REMINDER)
+            val pending = PendingIntent.getBroadcast(
+                context,
+                code,
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            ) ?: continue
+            am.cancel(pending)
+            pending.cancel()
+        }
+        prefs.pendingAlarmCodes = ""
+    }
+
+}

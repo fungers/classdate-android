@@ -1,0 +1,601 @@
+package com.zhixing.timetable.vm
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.zhixing.timetable.BuildConfig
+import com.zhixing.timetable.SavedAccount
+import com.zhixing.timetable.SyncException
+import com.zhixing.timetable.ZhiXingApp
+import com.zhixing.timetable.data.CourseEntity
+import com.zhixing.timetable.network.TimetableFetchResult
+import com.zhixing.timetable.network.UpdateChecker
+import com.zhixing.timetable.notification.ClassReminder
+import com.zhixing.timetable.notification.ClassReminderScheduler
+import com.zhixing.timetable.util.SectionTime
+import com.zhixing.timetable.util.SectionTimes
+import com.zhixing.timetable.util.ServerWindow
+import com.zhixing.timetable.network.UpdateInfo
+import com.zhixing.timetable.update.UpdateInstaller
+import com.zhixing.timetable.util.WeekUtils
+import com.zhixing.timetable.widget.TimetableWidgetProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+
+/** 界面展示用的课程数据 */
+data class CourseItem(
+    val id: Long,
+    val name: String,
+    val teacher: String,
+    val room: String,
+    val campus: String,
+    val dayOfWeek: Int,
+    val startSection: Int,
+    val endSection: Int,
+    val weeksRaw: String,
+    val weeks: List<Int>
+)
+
+/** 课表页面的整体状态 */
+data class TimetableUiState(
+    val courses: List<CourseItem> = emptyList(),
+    val isLoggedIn: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val selectedWeek: Int = 1,
+    val currentWeek: Int = 1,
+    val maxWeek: Int = 18,
+    val semesterStartMillis: Long = 0L,
+    val semesterName: String = "",
+    val studentName: String = "",
+    val studentNo: String = "",
+    val className: String = "",
+    val lastSyncMillis: Long = 0L,
+    val themeMode: Int = 0,
+    val message: String? = null,
+    val loginError: String? = null,
+    // 多账号
+    val savedAccounts: List<SavedAccount> = emptyList(),
+    /** 当前展示课表的账号学号 */
+    val currentAccountId: String = "",
+    /** 正在添加新账号（显示登录页表单） */
+    val addingAccount: Boolean = false,
+    /** 正在登录的学号，用于在快捷账号卡片上显示进度 */
+    val loggingAccountId: String? = null,
+    // 远程更新
+    val updateChecking: Boolean = false,
+    val updateInfo: UpdateInfo? = null,
+    val updateDialogVisible: Boolean = false,
+    val updateDownloading: Boolean = false,
+    val updateProgress: Int = 0,
+    // 课表外观与显示范围
+    val showSaturday: Boolean = true,
+    val showSunday: Boolean = true,
+    /** 其他周的课程也用浅色卡片显示 */
+    val showOtherWeek: Boolean = false,
+    /** 各节课的起止时间 */
+    val sectionTimes: List<SectionTime> = SectionTimes.DEFAULT,
+    /** 字体大小倍数（1.0 标准 / 1.1 大 / 1.25 特大） */
+    val fontScale: Float = 1.1f,
+    /** 上课前 20 分钟的胶囊提醒开关 */
+    val reminderEnabled: Boolean = true
+) {
+
+    /** 当前需要画出来的星期列（1..7，按设置隐藏周六/周日） */
+    val visibleDays: List<Int>
+        get() = (1..7).filter { day ->
+            when (day) {
+                6 -> showSaturday
+                7 -> showSunday
+                else -> true
+            }
+        }
+}
+
+/**
+ * 课表 ViewModel：登录、刷新、周切换、设置等全部操作都经过这里。
+ */
+class TimetableViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as ZhiXingApp
+    private val repo = app.repository
+    private val prefs = app.prefs
+
+    private val _state = MutableStateFlow(TimetableUiState())
+    val state: StateFlow<TimetableUiState> = _state.asStateFlow()
+
+    /** 防止重复同步 */
+    private var syncing = false
+
+    /** 当前同步任务，切换账号时取消，避免旧账号的结果回写界面 */
+    private var syncJob: Job? = null
+
+    /** 当前账号的课表来源（Room 按 ownerId 分开查） */
+    private val accountId = MutableStateFlow(prefs.username.trim())
+
+    /** 最近一次的课程实体列表，改作息/开关提醒时用来重排闹钟 */
+    private var latestCourses: List<CourseEntity> = emptyList()
+
+    /** 更新检查/下载任务 */
+    private var updateJob: Job? = null
+
+    init {
+        val startMs = prefs.semesterStart
+        val startDate = millisToDate(startMs)
+        val currentWeek = if (startDate != null) WeekUtils.weekOf(startDate) else 1
+
+        _state.value = TimetableUiState(
+            isLoggedIn = prefs.hasCredentials(),
+            semesterStartMillis = startMs,
+            semesterName = prefs.semesterName,
+            studentName = prefs.studentName,
+            studentNo = prefs.username,
+            className = prefs.className,
+            currentWeek = currentWeek,
+            selectedWeek = currentWeek.coerceAtLeast(1),
+            lastSyncMillis = prefs.lastSync,
+            themeMode = prefs.themeMode,
+            savedAccounts = prefs.accounts(),
+            currentAccountId = prefs.username.trim(),
+            showSaturday = prefs.showSaturday,
+            showSunday = prefs.showSunday,
+            showOtherWeek = prefs.showOtherWeek,
+            sectionTimes = prefs.sectionTimes,
+            fontScale = prefs.fontScale,
+            reminderEnabled = prefs.reminderEnabled
+        )
+
+        // 数据库变化实时刷新界面（只看当前账号那一份）
+        viewModelScope.launch {
+            accountId.flatMapLatest { id -> repo.observeCourses(id) }.collect { list ->
+                latestCourses = list
+                // 课表一变就重排上课提醒（切账号、刷新、改作息都会走到这）
+                ClassReminderScheduler.reschedule(app, prefs, list)
+                // 桌面卡片也跟着换内容
+                TimetableWidgetProvider.refresh(app)
+                val items = list.map { it.toItem() }
+                _state.update { state ->
+                    val maxWeek = maxOf(
+                        19,
+                        items.flatMap { it.weeks }.maxOrNull() ?: 0,
+                        state.currentWeek + 2
+                    )
+                    state.copy(
+                        courses = items,
+                        maxWeek = maxWeek,
+                        selectedWeek = state.selectedWeek.coerceIn(1, maxWeek)
+                    )
+                }
+            }
+        }
+
+        // 老版本的整表缓存归属到当前账号
+        viewModelScope.launch { repo.adoptLegacyRows() }
+
+        // 已保存账号且长时间未同步时，静默刷新一次
+        val stale = prefs.lastSync == 0L ||
+            System.currentTimeMillis() - prefs.lastSync > 6 * 60 * 60 * 1000L
+        if (prefs.hasCredentials() && stale) {
+            refresh(silent = true)
+        }
+
+        // 每次启动静默检查一次更新（有新版本才弹窗）
+        if (prefs.hasCredentials()) {
+            checkUpdate(manual = false)
+        }
+    }
+
+    /* ------------------------------------------------------------ 远程更新 */
+
+    /** 检查远程更新；manual=true 时无论结果如何都给提示 */
+    fun checkUpdate(manual: Boolean = true) {
+        if (_state.value.updateChecking || _state.value.updateDownloading) return
+        // 自动检查：今天已经关掉过一次弹窗，就不再打扰（手动点「检查更新」照常查）
+        if (!manual && prefs.updatePromptDate == todayKey()) return
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            _state.update { it.copy(updateChecking = true) }
+            try {
+                val info = withContext(Dispatchers.IO) {
+                    UpdateChecker.fetch(BuildConfig.UPDATE_MANIFEST_URL)
+                }
+                if (UpdateChecker.isNewer(info.version, BuildConfig.VERSION_NAME)) {
+                    _state.update {
+                        it.copy(
+                            updateChecking = false,
+                            updateInfo = info,
+                            updateDialogVisible = true
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            updateChecking = false,
+                            message = if (manual) "已是最新版本 v${BuildConfig.VERSION_NAME}" else null
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        updateChecking = false,
+                        message = if (manual) "检查更新失败：${e.message ?: "网络异常"}" else null
+                    )
+                }
+            }
+        }
+    }
+
+    /** 先要安装权限 → 下载更新包 → 改名 APK → 拉起系统安装器 */
+    fun startUpdate() {
+        val info = _state.value.updateInfo ?: return
+        if (_state.value.updateDownloading) return
+        // 没「安装未知应用」权限就先跳授权页，权限拿到了再回来点，别先下大包
+        if (!UpdateInstaller.ensureInstallPermission(getApplication())) {
+            _state.update {
+                it.copy(
+                    message = "先允许本应用「安装未知应用」，回来再点更新就开始下载"
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(updateDownloading = true, updateProgress = 0) }
+            try {
+                val apk = UpdateInstaller.download(
+                    getApplication(),
+                    info.downloadUrl,
+                    info.version
+                ) { percent ->
+                    _state.update { it.copy(updateProgress = percent) }
+                }
+                val launched = UpdateInstaller.install(getApplication(), apk)
+                _state.update {
+                    it.copy(
+                        updateDownloading = false,
+                        updateDialogVisible = false,
+                        message = if (launched) {
+                            "安装包已就绪，请在系统弹窗里确认安装"
+                        } else {
+                            "请先允许「安装未知应用」，然后回到 App 重新点击更新"
+                        }
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        updateDownloading = false,
+                        message = "下载更新失败：${e.message ?: "网络异常"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        // 今天已经提示过了，同一天别再弹
+        prefs.updatePromptDate = todayKey()
+        _state.update { it.copy(updateDialogVisible = false) }
+    }
+
+    private fun todayKey(): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+
+    /** 登录并同步课表 */
+    fun login(username: String, password: String) {
+        if (syncing) return
+        // 教务凌晨关服务器，登录同样受限，省得拿着账号密码反复试
+        if (ServerWindow.isClosed()) {
+            _state.update { it.copy(loginError = ServerWindow.CLOSED_MESSAGE) }
+            return
+        }
+        syncing = true
+        syncJob = viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    isRefreshing = true,
+                    loginError = null,
+                    message = null,
+                    loggingAccountId = username
+                )
+            }
+            try {
+                val result = repo.sync(username, password)
+                applySyncResult(result)
+                accountId.value = username.trim()
+                _state.update {
+                    it.copy(
+                        isLoggedIn = true,
+                        addingAccount = false,
+                        isRefreshing = false,
+                        loggingAccountId = null,
+                        currentAccountId = username.trim(),
+                        savedAccounts = prefs.accounts(),
+                        message = "课表已同步，共 ${result.courses.size} 节课"
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: SyncException) {
+                _state.update {
+                    it.copy(isRefreshing = false, loggingAccountId = null, loginError = e.message)
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        isRefreshing = false,
+                        loggingAccountId = null,
+                        loginError = "登录失败：${e.message ?: "未知错误"}"
+                    )
+                }
+            } finally {
+                syncing = false
+            }
+        }
+    }
+
+    /**
+     * 首页切换账号：先把该账号的缓存课表显示出来（瞬时），再后台静默刷新。
+     * 账号本身是教务系统账号，已经登录过一次，切换时不用重新输入密码。
+     */
+    fun switchAccount(account: SavedAccount) {
+        if (account.studentId == _state.value.currentAccountId) return
+        // 取消上一个账号还在跑的同步，避免旧结果回写到新账号界面
+        syncJob?.cancel()
+        syncing = false
+
+        prefs.switchAccount(account)
+        accountId.value = account.studentId
+        _state.update {
+            it.copy(
+                isLoggedIn = true,
+                addingAccount = false,
+                studentName = account.name,
+                studentNo = account.studentId,
+                className = account.className,
+                currentAccountId = account.studentId,
+                savedAccounts = prefs.accounts(),
+                selectedWeek = it.currentWeek.coerceIn(1, it.maxWeek),
+                loginError = null,
+                message = "已切换到 ${account.name.ifBlank { account.studentId }}"
+            )
+        }
+        // 没有缓存的账号要等首次同步，失败时得让用户看到提示
+        viewModelScope.launch {
+            val cached = repo.hasCache(account.studentId)
+            refresh(silent = cached)
+        }
+    }
+
+    /** 打开登录页添加第二个账号（不退出当前账号） */
+    fun startAddAccount() {
+        _state.update { it.copy(addingAccount = true, loginError = null) }
+    }
+
+    fun cancelAddAccount() {
+        _state.update { it.copy(addingAccount = false, loginError = null) }
+    }
+
+    /** 移除本机保存的账号（不影响当前登录态） */
+    fun removeAccount(studentId: String) {
+        prefs.removeAccount(studentId)
+        _state.update { it.copy(savedAccounts = prefs.accounts()) }
+    }
+
+    /** 刷新：用当前账号重新拉取课表 */
+    fun refresh(silent: Boolean = false) {
+        if (syncing || !prefs.hasCredentials()) return
+        // 凌晨 0-6 点教务关服务器，别让用户在那儿等超时，直接说明情况
+        if (ServerWindow.isClosed()) {
+            _state.update { it.copy(isRefreshing = false, message = ServerWindow.CLOSED_MESSAGE) }
+            return
+        }
+        syncing = true
+        syncJob = viewModelScope.launch {
+            _state.update { it.copy(isRefreshing = true) }
+            try {
+                val result = repo.sync(prefs.username, prefs.password)
+                applySyncResult(result)
+                _state.update {
+                    it.copy(
+                        isLoggedIn = true,
+                        isRefreshing = false,
+                        message = if (silent) null else "课表已更新"
+                    )
+                }
+            } catch (e: SyncException) {
+                _state.update {
+                    it.copy(isRefreshing = false, message = if (silent) null else e.message)
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        isRefreshing = false,
+                        message = if (silent) null else "同步失败：${e.message ?: "未知错误"}"
+                    )
+                }
+            } finally {
+                syncing = false
+            }
+        }
+    }
+
+    /** 同步成功后同步界面状态 */
+    private fun applySyncResult(result: TimetableFetchResult) {
+        val startDate = millisToDate(prefs.semesterStart)
+        val currentWeek = if (startDate != null) WeekUtils.weekOf(startDate) else 1
+        _state.update { state ->
+            state.copy(
+                isLoggedIn = true,
+                semesterStartMillis = prefs.semesterStart,
+                semesterName = prefs.semesterName,
+                studentName = prefs.studentName,
+                studentNo = prefs.username,
+                className = prefs.className,
+                currentAccountId = prefs.username.trim(),
+                currentWeek = currentWeek,
+                selectedWeek = currentWeek.coerceIn(1, maxOf(1, state.maxWeek)),
+                lastSyncMillis = prefs.lastSync
+            )
+        }
+    }
+
+    fun selectWeek(week: Int) {
+        _state.update { it.copy(selectedWeek = week.coerceIn(1, it.maxWeek)) }
+    }
+
+    fun goToday() {
+        _state.update { it.copy(selectedWeek = it.currentWeek.coerceIn(1, it.maxWeek)) }
+    }
+
+    /** 设置开学第一周周一的日期 */
+    fun setSemesterStart(date: LocalDate) {
+        val monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val millis = monday.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        prefs.semesterStart = millis
+        val currentWeek = WeekUtils.weekOf(monday).coerceAtLeast(1)
+        TimetableWidgetProvider.refresh(app)
+        _state.update {
+            it.copy(
+                semesterStartMillis = millis,
+                currentWeek = currentWeek,
+                selectedWeek = currentWeek,
+                message = "开学日期已更新"
+            )
+        }
+    }
+
+    fun setThemeMode(mode: Int) {
+        prefs.themeMode = mode
+        _state.update { it.copy(themeMode = mode) }
+    }
+
+    fun setShowSaturday(enabled: Boolean) {
+        prefs.showSaturday = enabled
+        _state.update { it.copy(showSaturday = enabled) }
+    }
+
+    fun setShowSunday(enabled: Boolean) {
+        prefs.showSunday = enabled
+        _state.update { it.copy(showSunday = enabled) }
+    }
+
+    /** 打开后其他周的课程以浅色卡片叠在课表里，关闭则只看所选周 */
+    fun setShowOtherWeek(enabled: Boolean) {
+        prefs.showOtherWeek = enabled
+        _state.update { it.copy(showOtherWeek = enabled) }
+    }
+
+    /** 保存用户改过的上课时间 */
+    fun setSectionTimes(times: List<SectionTime>) {
+        val valid = times.filter { SectionTimes.isValid(it.start) && SectionTimes.isValid(it.end) }
+        if (valid.isEmpty()) {
+            _state.update { it.copy(message = "时间格式不对，要写成 08:00 这样") }
+            return
+        }
+        prefs.sectionTimes = valid
+        // 作息时间改了，上课前 20 分钟的时间点也跟着变
+        ClassReminderScheduler.reschedule(app, prefs, latestCourses)
+        TimetableWidgetProvider.refresh(app)
+        _state.update { it.copy(sectionTimes = valid, message = "上课时间已更新") }
+    }
+
+    /** 调整整体字体大小 */
+    fun setFontScale(scale: Float) {
+        prefs.fontScale = scale
+        _state.update { it.copy(fontScale = scale) }
+    }
+
+    /** 上课提醒开关：关掉就把排好的闹钟全部撤掉 */
+    fun setReminderEnabled(enabled: Boolean) {
+        prefs.reminderEnabled = enabled
+        ClassReminderScheduler.reschedule(app, prefs, latestCourses)
+        _state.update {
+            it.copy(
+                reminderEnabled = enabled,
+                message = if (enabled) "上课提醒已打开" else "上课提醒已关闭"
+            )
+        }
+    }
+
+    /** 设置页的「测试通知」：马上弹一条，确认通知权限和胶囊样式都正常 */
+    fun sendTestNotification() {
+        if (!ClassReminder.canPostNotifications(app)) {
+            _state.update {
+                it.copy(message = "通知权限没开，先去系统设置里允许「智行课程表」发通知")
+            }
+            return
+        }
+        ClassReminder.showTestNotification(app)
+        _state.update { it.copy(message = "测试通知已发出，看看状态栏和通知栏") }
+    }
+
+    /** 清空当前账号的本地课表缓存 */
+    fun clearCache() {
+        viewModelScope.launch {
+            repo.clearCache(prefs.username.trim())
+            _state.update { it.copy(message = "课表缓存已清空") }
+        }
+    }
+
+    /** 退出登录 */
+    fun logout() {
+        syncJob?.cancel()
+        syncing = false
+        repo.logout()
+        accountId.value = ""
+        _state.update {
+            it.copy(
+                isLoggedIn = false,
+                addingAccount = false,
+                currentAccountId = "",
+                courses = emptyList(),
+                studentName = "",
+                studentNo = "",
+                className = "",
+                semesterName = "",
+                loginError = null,
+                message = null,
+                loggingAccountId = null,
+                savedAccounts = prefs.accounts()
+            )
+        }
+    }
+
+    fun consumeMessage() {
+        _state.update { it.copy(message = null) }
+    }
+
+    fun clearLoginError() {
+        _state.update { it.copy(loginError = null) }
+    }
+
+    private fun CourseEntity.toItem(): CourseItem = CourseItem(
+        id = id,
+        name = name,
+        teacher = teacher,
+        room = room,
+        campus = campus,
+        dayOfWeek = dayOfWeek,
+        startSection = startSection,
+        endSection = endSection,
+        weeksRaw = weeksRaw,
+        weeks = WeekUtils.csvToWeeks(weeks)
+    )
+
+    private fun millisToDate(millis: Long): LocalDate? {
+        if (millis <= 0L) return null
+        return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
+    }
+}

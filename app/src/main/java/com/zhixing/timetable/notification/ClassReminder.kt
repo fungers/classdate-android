@@ -1,0 +1,361 @@
+package com.zhixing.timetable.notification
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
+import com.zhixing.timetable.MainActivity
+import com.zhixing.timetable.R
+
+/**
+ * 上课提醒通知。
+ *
+ * Android 16（API 36）上走 Live Updates：BigTextStyle + 申请 promoted ongoing（不挂进度条），
+ * 系统会把它渲染成状态栏胶囊（ColorOS 16 上就是「流体云」），锁屏和通知栏里
+ * 显示一条带进度条的实时通知。低版本、或者系统没允许胶囊时，自动回退成
+ * 普通的高优先级通知，功能不受影响。
+ *
+ * 官方要求（缺一条就不会提升为胶囊）：
+ * 1. 清单里声明 POST_PROMOTED_NOTIFICATIONS
+ * 2. 用 EXTRA_REQUEST_PROMOTED_ONGOING 这个 extra 申请，不是 FLAG_PROMOTED_ONGOING
+ * 3. style 必须是标准样式 / BigTextStyle / CallStyle / ProgressStyle / MetricStyle
+ * 4. 必须 ongoing，必须有 contentTitle，不能有自定义 RemoteViews，不能 colorized
+ * 5. 渠道重要性不能是 IMPORTANCE_MIN
+ * 6. 用户在系统设置里给这个 App 开了「实时通知 / 实时更新」
+ */
+object ClassReminder {
+
+    const val CHANNEL_ID = "class_reminder"
+
+    /** 提前多少分钟提醒 */
+    const val LEAD_MINUTES = ReminderTiming.LEAD_MINUTES
+
+    /** 测试通知用固定 id，重复点只留一条 */
+    const val TEST_NOTIFICATION_ID = 9901
+
+    /** 和 App 主题主色一致，胶囊和进度条都用这个蓝 */
+    private const val ACCENT_COLOR = 0xFF3D6FE0.toInt()
+
+    /**
+     * 申请提升为胶囊用的 extra。
+     * Notification.FLAG_PROMOTED_ONGOING 是系统回填的结果标志（只能读），
+     * 拿它去 setFlag 申请是没效果的，官方指定用这个 extra。
+     */
+    private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+
+    /** 设置页要显示的胶囊状态 */
+    enum class LiveUpdateStatus(val text: String) {
+        Ready("已开启，上课前会弹状态栏胶囊"),
+        NeedToggle("系统还没允许实时通知，点这里去打开"),
+        NoPermission("通知权限没开，先允许通知"),
+        NotSupported("这台手机不支持胶囊，会走普通通知")
+    }
+
+    /** 通知渠道建一次就够，重复调用没有副作用 */
+    fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "上课提醒",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "上课前 ${LEAD_MINUTES} 分钟提醒，Android 16 上会显示为胶囊通知"
+            enableVibration(true)
+            setShowBadge(true)
+        }
+        nm.createNotificationChannel(channel)
+    }
+
+    /** 通知能不能发出去：Android 13+ 要运行时权限，再叠一层系统总开关 */
+    fun canPostNotifications(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        return nm.areNotificationsEnabled()
+    }
+
+    /** 系统是否允许把通知提升成胶囊（用户可以在设置里关掉） */
+    fun canPromote(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
+        ensureChannel(context)
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        return nm.canPostPromotedNotifications()
+    }
+
+    /** 设置页上显示的一句话状态 */
+    fun liveUpdateStatus(context: Context): LiveUpdateStatus {
+        if (Build.VERSION.SDK_INT < 36) return LiveUpdateStatus.NotSupported
+        if (!canPostNotifications(context)) return LiveUpdateStatus.NoPermission
+        return if (canPromote(context)) LiveUpdateStatus.Ready else LiveUpdateStatus.NeedToggle
+    }
+
+    /** 跳到系统里「实时通知 / 流体云」的开关页，进不去就退回应用通知设置 */
+    fun openPromoteSettings(context: Context) {
+        val pkg = context.packageName
+        if (Build.VERSION.SDK_INT >= 36) {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(intent) }.isSuccess) return
+        }
+        val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(fallback) }
+    }
+
+    /**
+     * 弹一条上课提醒（课前 20 / 5 / 1 分钟、正式上课各调一次）。
+     *
+     * 现在不再只发一条通知就完事：先把会话存下来，发一条通知让胶囊立刻出现，
+     * 再拉起 [ClassLiveService] 常驻。App 被划掉后靠服务和 5 分钟看门狗继续活着，
+     * 胶囊会一直显示到下课。
+     *
+     */
+    fun showClassReminder(
+        context: Context,
+        id: Int,
+        courseName: String,
+        room: String,
+        startMillis: Long,
+        endMillis: Long,
+        silent: Boolean = false
+    ) {
+        ensureChannel(context)
+        val now = System.currentTimeMillis()
+        // 系统延迟投递的旧闹钟不能让已经结束的课程重新出现。
+        if (!ReminderSession(id, courseName, room, startMillis, endMillis).activeAt(now)) return
+        val existing = LiveSessionStore(context).load()
+        // 正在上的课优先：下一节的「课前 20 分钟」闹钟经常落在上一节还在上时触发，
+        // 这种时候不能把胶囊抢过去，等下课那一刻的衔接广播再来换
+        if (existing != null && now < existing.endSafe && existing.startMillis < startMillis) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (existing != null && existing.id != id) nm?.cancel(existing.id)
+
+        val session = ReminderSession(
+            id = id,
+            courseName = courseName,
+            room = room,
+            startMillis = startMillis,
+            endMillis = endMillis
+        )
+        LiveSessionStore(context).save(session)
+
+        // 先直接发一条，保证这一秒就能看到；之后由服务按分钟刷新接管
+        if (canPostNotifications(context)) {
+            runCatching {
+                nm?.notify(id, buildNotification(context, session, now, silent = silent))
+            }
+        }
+        ClassLiveService.start(context)
+    }
+
+    /**
+     * 按「现在这个时刻」构建流体云通知。
+     *
+     * - 课前：标题是课程名，正文「还有 N 分钟上课」，倒计时数到上课
+     * - 课中：正文「正在上课，还有 N 分钟下课」，倒计时改数到下课
+     * - 通知一直保留到下课之后，不再课前就自动消失
+     */
+    fun buildNotification(
+        context: Context,
+        session: ReminderSession,
+        now: Long,
+        silent: Boolean = false
+    ): Notification {
+        val startMillis = session.startMillis
+        val endSafe = session.endSafe
+        // 剩余时间一律按当前真实时间算。闹钟被系统省电延后时，
+        // 文案不会还硬写着「还有 20 分钟」，而是显示真实剩几分钟。
+        val started = now >= startMillis
+        val ended = now >= endSafe
+        val leftMinutes = (((startMillis - now) + 59_999L) / 60_000L).toInt().coerceAtLeast(0)
+        val leftToEnd = (((endSafe - now) + 59_999L) / 60_000L).toInt().coerceAtLeast(0)
+        val roomLabel = compactRoom(session.room)
+
+        // 展开卡片三段：大标题 = 课程名，第二行 = 教室，第三行 = 倒计时
+        val title = session.courseName.ifBlank {
+            if (started) "正在上课" else "还有 $leftMinutes 分钟上课"
+        }
+        val text = roomLabel.ifBlank { "上课提醒" }
+        val subLine = when {
+            ended -> "已下课"
+            started -> "${leftToEnd}分下课"
+            leftMinutes <= 1 -> "马上上课"
+            else -> "${leftMinutes}分上课"
+        }
+
+        // 课前胶囊放地点（去哪儿上课），上课后换成离下课还有几分钟。
+        // 系统限制最多 7 个字，超出只会剩个图标，所以这里硬截。
+        val shortText = if (ended) {
+            "已下课"
+        } else if (started) {
+            "${leftToEnd}分下课".take(7)
+        } else {
+            roomLabel.ifBlank { "上课提醒" }.take(7)
+        }
+
+        // 倒计时锚点：没上课就数到上课；已经上课就数到下课
+        val anchor = if (started) endSafe else startMillis
+        // 通知活到下课后再留 90 秒，上课期间一直挂着
+        val dismissAfter = (endSafe - now + 90_000L)
+            .coerceAtMost(4 * 60 * 60_000L)
+            .coerceAtLeast(60_000L)
+
+        val builder = baseBuilder(
+            context = context,
+            title = title,
+            text = text,
+            subText = subLine,
+            whenMillis = startMillis
+        )
+        // 只留文字样式，不再挂进度条：ColorOS 展开后会多出一条横向进度条，用户不要
+        builder.setStyle(Notification.BigTextStyle().bigText(text))
+        // 服务刷新时静默：不响铃、不震动，只有内容静静变（首条提醒仍然会响）
+        if (silent) builder.setDefaults(0)
+        applyLiveUpdate(
+            builder = builder,
+            dismissAfterMillis = dismissAfter,
+            shortText = shortText,
+            anchorMillis = anchor,
+            showChronometer = false
+        )
+        return builder.build()
+    }
+
+    /** 设置页里的「测试通知」：马上弹一条同样的样式，2 分钟后自动消失 */
+    fun showTestNotification(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        ensureChannel(context)
+
+        val now = System.currentTimeMillis()
+        val startMillis = now + LEAD_MINUTES * 60_000L
+        val text = "2教105"
+        // 测试通知与真实课前胶囊一致：短字显示地点。
+        val builder = baseBuilder(
+            context = context,
+            title = "大学英语Ⅲ",
+            text = text,
+            subText = "${LEAD_MINUTES}分上课",
+            whenMillis = startMillis
+        )
+        builder.setStyle(Notification.BigTextStyle().bigText(text))
+        applyLiveUpdate(
+            builder = builder,
+            dismissAfterMillis = 2 * 60_000L,
+            shortText = text.take(7),
+            anchorMillis = startMillis,
+            showChronometer = false
+        )
+        nm.notify(TEST_NOTIFICATION_ID, builder.build())
+    }
+
+    private fun baseBuilder(
+        context: Context,
+        title: String,
+        text: String,
+        subText: String,
+        whenMillis: Long
+    ): Notification.Builder =
+        Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_clock)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setSubText(subText)
+            .setCategory(Notification.CATEGORY_EVENT)
+            .setColor(ACCENT_COLOR)
+            .setWhen(whenMillis)
+            .setShowWhen(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openAppIntent(context))
+
+    /**
+     * 通知上的时间显示。
+     *
+     * 系统按秒自己倒计时到 anchorMillis（课前数到上课，课中数到下课），
+     * 不用我们每分钟唤醒进程去改文字，胶囊上的时间是真的在走。
+     */
+    private fun applyLiveUpdate(
+        builder: Notification.Builder,
+        dismissAfterMillis: Long,
+        shortText: String,
+        anchorMillis: Long,
+        showChronometer: Boolean = true
+    ) {
+        builder.setTimeoutAfter(dismissAfterMillis)
+        if (showChronometer) {
+            builder
+                .setWhen(anchorMillis)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+        } else {
+            // 关掉系统那个自动走秒的时间，把展开卡的第二行腾出来放教室，
+            // 三行才会是「课程名 / 教室 / 倒计时」
+            builder.setShowWhen(false)
+        }
+        if (Build.VERSION.SDK_INT < 36) return
+        applyLiveUpdateFields(builder, shortText)
+    }
+
+    /**
+     * Android 16 提升为胶囊的必备字段。
+     * 样式用 BigTextStyle，不挂 ProgressStyle——进度条在 ColorOS 展开后会变成
+     * 底部一条横向进度，用户不要这条横条。
+     */
+    @RequiresApi(36)
+    private fun applyLiveUpdateFields(
+        builder: Notification.Builder,
+        shortText: String
+    ) {
+        builder
+            .setCategory(Notification.CATEGORY_EVENT)
+            // 官方硬性要求：必须 ongoing，否则不提升
+            .setOngoing(true)
+            // 胶囊上那行短文字，超过 7 个字系统会只留图标
+            .setShortCriticalText(shortText)
+            // 申请提升为胶囊
+            .addExtras(
+                Bundle().apply {
+                    putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
+                }
+            )
+    }
+
+    /**
+     * 教室名压到能塞进胶囊的程度。
+     * 教务导出的教室常带校区前缀，比如「(罗文)2教105」，括号里那段对上课没意义，先剥掉。
+     */
+    private fun compactRoom(room: String): String =
+        room.replace(Regex("^(（[^）]*）|\\([^)]*\\))"), "").trim().ifBlank { room.trim() }
+
+    private fun openAppIntent(context: Context): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+}
