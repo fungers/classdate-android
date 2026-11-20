@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -90,6 +91,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -339,6 +341,7 @@ private fun TimetableHeader(
     onAddAccount: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val compactHeader = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.15f
     var weekMenuExpanded by remember { mutableStateOf(false) }
     var accountMenuExpanded by remember { mutableStateOf(false) }
 
@@ -352,71 +355,97 @@ private fun TimetableHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onOpenDrawer) {
+            IconButton(
+                onClick = onOpenDrawer,
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceVariant.copy(alpha = 0.65f))
+            ) {
                 Icon(Icons.Default.Menu, contentDescription = "设置", tint = colors.onSurface)
             }
 
-            Column(Modifier.weight(1f)) {
-                Box {
-                    Text(
-                        text = "第 ${state.selectedWeek} 周",
-                        fontSize = 17.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { weekMenuExpanded = true }
-                            .padding(horizontal = 10.dp)
-                    )
-                    DropdownMenu(
-                        expanded = weekMenuExpanded,
-                        onDismissRequest = { weekMenuExpanded = false },
-                        modifier = Modifier.heightIn(max = 380.dp),
-                        containerColor = colors.surface,
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        for (week in 1..state.maxWeek) {
-                            DropdownMenuItem(
-                                modifier = Modifier.height(40.dp),
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
-                                text = {
-                                    Text(
-                                        text = if (week == state.currentWeek) "第 $week 周（本周）" else "第 $week 周",
-                                        fontSize = 13.sp
-                                    )
-                                },
-                                onClick = {
-                                    onSelectWeek(week)
-                                    weekMenuExpanded = false
-                                }
-                            )
+            Row(
+                Modifier.weight(1f).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = { onSelectWeek(state.selectedWeek - 1) },
+                    enabled = state.selectedWeek > 1,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "上一周", Modifier.size(20.dp))
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box {
+                        Text(
+                            text = "第 ${state.selectedWeek} 周",
+                            maxLines = 1,
+                            fontSize = 17.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { weekMenuExpanded = true }
+                                .padding(horizontal = 2.dp, vertical = 2.dp)
+                        )
+                        DropdownMenu(
+                            expanded = weekMenuExpanded,
+                            onDismissRequest = { weekMenuExpanded = false },
+                            modifier = Modifier.heightIn(max = 380.dp),
+                            containerColor = colors.surface,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            for (week in 1..state.maxWeek) {
+                                DropdownMenuItem(
+                                    modifier = Modifier.height(40.dp),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                                    text = {
+                                        Text(
+                                            text = if (week == state.currentWeek) "第 $week 周（本周）" else "第 $week 周",
+                                            fontSize = 13.sp
+                                        )
+                                    },
+                                    onClick = {
+                                        onSelectWeek(week)
+                                        weekMenuExpanded = false
+                                    }
+                                )
+                            }
                         }
                     }
+
+                    val todayDate = LocalDate.now()
+                    Text(
+                        text = String.format(
+                            "%d/%02d/%02d",
+                            todayDate.year,
+                            todayDate.monthValue,
+                            todayDate.dayOfMonth
+                        ),
+                        modifier = Modifier.padding(top = 1.dp),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        lineHeight = 13.sp,
+                        color = colors.onSurfaceVariant.copy(alpha = 0.8f)
+                    )
                 }
 
-                val todayDate = LocalDate.now()
-                Text(
-                    text = String.format(
-                        "%d/%02d/%02d",
-                        todayDate.year,
-                        todayDate.monthValue,
-                        todayDate.dayOfMonth
-                    ),
-                    modifier = Modifier.padding(start = 10.dp, top = 1.dp),
-                    fontSize = 11.sp,
-                    lineHeight = 13.sp,
-                    color = colors.onSurfaceVariant.copy(alpha = 0.8f)
-                )
+                IconButton(
+                    onClick = { onSelectWeek(state.selectedWeek + 1) },
+                    enabled = state.selectedWeek < state.maxWeek,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下一周", Modifier.size(20.dp))
+                }
             }
 
             // 已经在当前周了，「今天」就没必要占位置
-            if (state.selectedWeek != state.currentWeek) {
-                TextButton(onClick = onToday) {
-                    Text("今天", fontSize = 12.sp, color = colors.primary)
+            if (state.selectedWeek != state.currentWeek && !compactHeader) {
+                TextButton(onClick = onToday, contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.width(48.dp)) {
+                    Text("今天", maxLines = 1, fontSize = 12.sp, color = colors.primary)
                 }
             }
 
@@ -549,6 +578,15 @@ private fun TimetableHeader(
                 }
             }
         }
+        if (compactHeader && state.selectedWeek != state.currentWeek) {
+            TextButton(
+                onClick = onToday,
+                modifier = Modifier.align(Alignment.End).padding(end = 12.dp).height(32.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+            ) {
+                Text("回到本周", fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
+            }
+        }
     }
 }
 
@@ -565,13 +603,21 @@ private fun DayHeader(state: TimetableUiState, week: Int) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp)
+                .padding(top = 8.dp, bottom = 10.dp)
         ) {
-            Spacer(Modifier.width(TIME_COLUMN_WIDTH))
+            Box(Modifier.width(TIME_COLUMN_WIDTH).height(34.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    text = (startDate?.plusWeeks((week - 1).toLong())?.monthValue ?: today.monthValue).toString() + "月",
+                    fontSize = 10.sp, lineHeight = 14.sp, color = colors.onSurfaceVariant
+                )
+            }
             for (day in days) {
                 val isToday = today.dayOfWeek.value == day && week == state.currentWeek
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isToday) colors.primaryContainer else Color.Transparent)
+                        .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -590,30 +636,10 @@ private fun DayHeader(state: TimetableUiState, week: Int) {
                 }
             }
         }
-        HorizontalDivider(color = colors.outlineVariant, thickness = 0.8.dp)
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-        // 其他周课程打开时给个图例，浅色卡片不至于看得莫名其妙
-        if (state.showOtherWeek) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = TIME_COLUMN_WIDTH + 4.dp, top = 4.dp, bottom = 1.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(colors.primary.copy(alpha = 0.28f))
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = "浅色卡片 = 其他周的课程",
-                    fontSize = 9.sp,
-                    color = colors.onSurfaceVariant.copy(alpha = 0.85f)
-                )
-            }
-        }
+        // 卡片本身已有「非本周」标记，不额外占用表头高度。
+
     }
 }
 
@@ -739,7 +765,7 @@ private fun TimetableGrid(
                                         .align(Alignment.BottomCenter)
                                         .fillMaxWidth()
                                         .height(0.6.dp)
-                                        .background(colors.outlineVariant.copy(alpha = 0.6f))
+                                        .background(colors.outlineVariant.copy(alpha = 0.28f))
                                 )
                             }
                         }
@@ -757,7 +783,7 @@ private fun TimetableGrid(
                             Modifier
                                 .fillMaxHeight()
                                 .width(0.7.dp)
-                                .background(colors.outlineVariant.copy(alpha = 0.7f))
+                                .background(colors.outlineVariant.copy(alpha = 0.32f))
                         )
 
                         // 节次分隔横线
@@ -767,7 +793,7 @@ private fun TimetableGrid(
                                     .fillMaxWidth()
                                     .offset(y = SECTION_HEIGHT * index)
                                     .height(0.6.dp)
-                                    .background(colors.outlineVariant.copy(alpha = 0.6f))
+                                    .background(colors.outlineVariant.copy(alpha = 0.28f))
                             )
                         }
 
@@ -789,7 +815,7 @@ private fun TimetableGrid(
                                     .offset(y = top)
                                     .width(dayWidth)
                                     .height(cardHeight)
-                                    .padding(horizontal = 1.5.dp, vertical = 1.5.dp)
+                                    .padding(horizontal = 2.dp, vertical = 2.dp)
                             ) {
                                 CourseCard(
                                     course = course,
@@ -886,7 +912,7 @@ private fun CourseCard(
                 }
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 3.dp, vertical = 3.dp)
+            .padding(horizontal = 3.dp, vertical = 5.dp)
     ) {
         // 卡片有多高就给课程名留多少行，教室和老师先占位，剩下的全给课程名
         val density = LocalDensity.current
@@ -895,11 +921,19 @@ private fun CourseCard(
         val teacherReserved =
             if (span >= 2 && course.teacher.isNotBlank()) roomLine else 0.dp
         val tagReserved = if (ghost) with(density) { 8.5.sp.toDp() } else 0.dp
-        val nameLines = ((maxHeight - 2.dp - roomLine * 2 - teacherReserved - tagReserved) / nameLine)
+        val decorationReserved = if (span >= 2) 8.dp else 2.dp
+        val nameLines = ((maxHeight - decorationReserved - roomLine * 2 - teacherReserved - tagReserved) / nameLine)
             .toInt()
             .coerceIn(1, 14)
 
         Column {
+            if (span >= 2) {
+                Box(
+                    Modifier.padding(bottom = 4.dp).width(14.dp).height(2.dp)
+                        .clip(CircleShape)
+                        .background(nameColor.copy(alpha = if (ghost) 0.18f else 0.35f))
+                )
+            }
             Text(
                 text = course.name,
                 fontSize = 9.5.sp,
@@ -980,7 +1014,7 @@ private fun EmptyTimetable(state: TimetableUiState, onRefresh: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "登录教务系统后，下拉或点击按钮同步本学期课表",
+            text = "点击同步，获取本学期课表",
             fontSize = 12.sp,
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -1098,7 +1132,7 @@ private fun CourseDetailSheet(
                     Modifier
                         .fillMaxWidth()
                         .height(0.8.dp)
-                        .background(colors.outlineVariant.copy(alpha = 0.7f))
+                        .background(colors.outlineVariant.copy(alpha = 0.32f))
                 )
                 Spacer(Modifier.height(18.dp))
 
