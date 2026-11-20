@@ -119,11 +119,6 @@ fun SectionTimesScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface
                         )
-                        Text(
-                            text = "共 ${draft.size} 节，24 小时制",
-                            fontSize = 10.sp,
-                            color = colors.onSurfaceVariant
-                        )
                     }
                     TextButton(onClick = { onSave(draft.toList()) }) {
                         Text(
@@ -153,14 +148,6 @@ fun SectionTimesScreen(
                             )
                             .padding(horizontal = 16.dp)
                     ) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "点时间就能改，改完点右上角保存。课表左侧的时间会跟着变，课程格子位置不变。",
-                            modifier = Modifier.padding(horizontal = 6.dp),
-                            fontSize = 10.5.sp,
-                            lineHeight = 16.sp,
-                            color = colors.onSurfaceVariant
-                        )
                         Spacer(Modifier.height(12.dp))
 
                         Surface(
@@ -203,20 +190,12 @@ fun SectionTimesScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "恢复默认作息（每节 40 分钟）",
+                                text = "恢复默认作息",
                                 fontSize = 11.5.sp,
                                 color = colors.onSurfaceVariant
                             )
                         }
 
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "只在本机生效，换账号也不会丢",
-                            modifier = Modifier.fillMaxWidth(),
-                            fontSize = 10.5.sp,
-                            textAlign = TextAlign.Center,
-                            color = colors.onSurfaceVariant.copy(alpha = 0.8f)
-                        )
                         Spacer(Modifier.height(26.dp))
                     }
                 }

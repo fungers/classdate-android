@@ -71,7 +71,6 @@ import com.zhixing.timetable.BuildConfig
 import com.zhixing.timetable.notification.ClassReminder
 import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.SectionTimes
-import com.zhixing.timetable.util.WeekUtils
 import com.zhixing.timetable.vm.TimetableUiState
 import com.zhixing.timetable.widget.TimetableWidgetProvider
 import com.zhixing.timetable.widget.TimetableWidgetSmallProvider
@@ -200,25 +199,18 @@ fun SettingsScreen(
                     SettingsCard {
                         SwitchRow(
                             title = "显示周六",
-                            subtitle = weekdayHint(state, 6),
                             checked = state.showSaturday,
                             onCheckedChange = onShowSaturday
                         )
                         ItemDivider()
                         SwitchRow(
                             title = "显示周日",
-                            subtitle = weekdayHint(state, 7),
                             checked = state.showSunday,
                             onCheckedChange = onShowSunday
                         )
                         ItemDivider()
                         SwitchRow(
                             title = "显示非本周课程",
-                            subtitle = if (state.showOtherWeek) {
-                                "其他周的课程以浅色卡片铺在课表里，本周课程仍是实色"
-                            } else {
-                                "关掉后只显示所选这一周排了的课"
-                            },
                             checked = state.showOtherWeek,
                             onCheckedChange = onShowOtherWeek,
                             showDivider = false
@@ -232,7 +224,7 @@ fun SettingsScreen(
                             title = "开学第一周",
                             subtitle = state.semesterStartMillis.toLocalDateOrNull()?.let { date ->
                                 String.format("%d 年 %d 月 %d 日（周一）", date.year, date.monthValue, date.dayOfMonth)
-                            } ?: "未设置，点这里选开学第一周周一的日期",
+                            } ?: "未设置",
                             onClick = { showDatePicker = true }
                         )
                         ItemDivider()
@@ -262,11 +254,6 @@ fun SettingsScreen(
                     SettingsCard {
                         SwitchRow(
                             title = "上课前提醒",
-                            subtitle = if (state.reminderEnabled) {
-                                "上课前 20 分钟弹胶囊通知，Android 16 上显示在状态栏（ColorOS 叫流体云）"
-                            } else {
-                                "关掉后不再提醒，课表照常看"
-                            },
                             checked = state.reminderEnabled,
                             onCheckedChange = { checked ->
                                 when {
@@ -280,13 +267,17 @@ fun SettingsScreen(
                         )
                         NavRow(
                             title = "胶囊通知",
-                            subtitle = capsuleStatus.text,
+                            subtitle = when (capsuleStatus) {
+                                ClassReminder.LiveUpdateStatus.Ready -> "已开启"
+                                ClassReminder.LiveUpdateStatus.NeedToggle -> "实时通知未开启"
+                                ClassReminder.LiveUpdateStatus.NoPermission -> "通知权限未开启"
+                                ClassReminder.LiveUpdateStatus.NotSupported -> "设备不支持胶囊"
+                            },
                             onClick = { ClassReminder.openPromoteSettings(context) },
                             showDivider = true
                         )
                         NavRow(
                             title = "测试通知",
-                            subtitle = "马上弹一条，检查通知权限和胶囊样式",
                             onClick = {
                                 if (hasNotificationPermission()) {
                                     onTestNotification()
@@ -303,7 +294,6 @@ fun SettingsScreen(
                     SettingsCard {
                         NavRow(
                             title = "添加 4x2 长条卡片",
-                            subtitle = "两列两行，显示今天剩下的课（最多 4 门）",
                             onClick = {
                                 pinWidget(
                                     context,
@@ -315,7 +305,6 @@ fun SettingsScreen(
                         ItemDivider()
                         NavRow(
                             title = "添加 2x2 小方块",
-                            subtitle = "只显示今天还剩几门课 + 接下来两门",
                             onClick = {
                                 pinWidget(
                                     context,
@@ -332,7 +321,6 @@ fun SettingsScreen(
                     SettingsCard {
                         NavRow(
                             title = "清除课表缓存",
-                            subtitle = "清空本机缓存的课程，点右上角刷新可重新同步",
                             onClick = { showClearConfirm = true }
                         )
                         ItemDivider()
@@ -341,14 +329,13 @@ fun SettingsScreen(
                             subtitle = when {
                                 state.updateChecking -> "正在检查…"
                                 state.updateDownloading -> "正在下载更新（${state.updateProgress}%）"
-                                else -> "当前版本 v${BuildConfig.VERSION_NAME}"
+                                else -> ""
                             },
                             onClick = onCheckUpdate
                         )
                         ItemDivider()
                         NavRow(
                             title = "关于智行课程表",
-                            subtitle = "版本 ${BuildConfig.VERSION_NAME}",
                             onClick = { showAbout = true },
                             showDivider = false
                         )
@@ -356,7 +343,7 @@ fun SettingsScreen(
 
                     Spacer(Modifier.height(20.dp))
                     Text(
-                        text = "设置只存在本机，换账号也不会丢",
+                        text = "v${BuildConfig.VERSION_NAME}",
                         modifier = Modifier.fillMaxWidth(),
                         fontSize = 10.5.sp,
                         textAlign = TextAlign.Center,
@@ -457,11 +444,6 @@ private fun SettingsTopBar(onBack: () -> Unit, onLogout: () -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface
                 )
-                Text(
-                    text = "课表外观与显示",
-                    fontSize = 10.sp,
-                    color = colors.onSurfaceVariant
-                )
             }
             TextButton(onClick = onLogout) {
                 Text("退出登录", fontSize = 11.5.sp, color = colors.error.copy(alpha = 0.9f))
@@ -508,7 +490,7 @@ private fun ItemDivider() {
 @Composable
 private fun SwitchRow(
     title: String,
-    subtitle: String,
+    subtitle: String = "",
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     showDivider: Boolean = true
@@ -528,13 +510,15 @@ private fun SwitchRow(
                 fontWeight = FontWeight.Medium,
                 color = colors.onSurface
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                fontSize = 10.5.sp,
-                lineHeight = 15.sp,
-                color = colors.onSurfaceVariant
-            )
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                    color = colors.onSurfaceVariant
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
@@ -545,7 +529,7 @@ private fun SwitchRow(
 @Composable
 private fun NavRow(
     title: String,
-    subtitle: String,
+    subtitle: String = "",
     onClick: (() -> Unit)?,
     trailing: String? = null,
     showDivider: Boolean = true
@@ -565,13 +549,15 @@ private fun NavRow(
                 fontWeight = FontWeight.Medium,
                 color = colors.onSurface
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                fontSize = 10.5.sp,
-                lineHeight = 15.sp,
-                color = colors.onSurfaceVariant
-            )
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                    color = colors.onSurfaceVariant
+                )
+            }
         }
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
@@ -597,12 +583,6 @@ private fun ThemeRow(selected: Int, onSelect: (Int) -> Unit) {
             fontSize = 13.5.sp,
             fontWeight = FontWeight.Medium,
             color = colors.onSurface
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = "跟随系统会随手机的深浅色自动切换",
-            fontSize = 10.5.sp,
-            color = colors.onSurfaceVariant
         )
         Spacer(Modifier.height(10.dp))
         Row(
@@ -645,12 +625,6 @@ private fun FontScaleRow(selected: Float, onSelect: (Float) -> Unit) {
             fontWeight = FontWeight.Medium,
             color = colors.onSurface
         )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = "只放大界面文字，课表格子里的字保持原样，避免课程名换行",
-            fontSize = 10.5.sp,
-            color = colors.onSurfaceVariant
-        )
         Spacer(Modifier.height(10.dp))
         Row(
             Modifier
@@ -679,16 +653,6 @@ private fun FontScaleRow(selected: Float, onSelect: (Float) -> Unit) {
                 }
             }
         }
-    }
-}
-
-/** 这个学期有几门课排在周六/周日，写进副标题提醒一下 */private fun weekdayHint(state: TimetableUiState, day: Int): String {
-    val count = state.courses.count { it.dayOfWeek == day }
-    val dayLabel = "周${WeekUtils.weekdayShort(day)}"
-    return when {
-        count == 1 -> "本学期有 1 门课排在$dayLabel，关掉后课表里看不到它"
-        count > 1 -> "本学期有 $count 门课排在$dayLabel，关掉后课表里看不到它们"
-        else -> "本学期${dayLabel}没有课，关掉能让课表更宽"
     }
 }
 
