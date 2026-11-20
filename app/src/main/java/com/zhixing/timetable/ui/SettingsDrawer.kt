@@ -67,13 +67,13 @@ internal fun SettingsDrawer(
     ) {
         Column(Modifier.fillMaxHeight()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp),
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     "智行课程表",
                     modifier = Modifier.weight(1f),
-                    fontSize = 16.sp,
+                    fontSize = 15.sp, lineHeight = 19.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface
                 )
@@ -84,17 +84,17 @@ internal fun SettingsDrawer(
 
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 18.dp)
             ) {
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        Modifier.size(48.dp).clip(CircleShape).background(colors.primaryContainer),
+                        Modifier.size(44.dp).clip(CircleShape).background(colors.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             state.studentName.take(1).ifBlank { "学" },
-                            fontSize = 20.sp,
+                            fontSize = 18.sp, lineHeight = 22.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onPrimaryContainer
                         )
@@ -103,7 +103,7 @@ internal fun SettingsDrawer(
                     Column(Modifier.weight(1f)) {
                         Text(
                             state.studentName.ifBlank { "未登录" },
-                            fontSize = 18.sp,
+                            fontSize = 16.sp, lineHeight = 20.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface,
                             maxLines = 2,
@@ -111,74 +111,79 @@ internal fun SettingsDrawer(
                         )
                         if (state.studentNo.isNotBlank()) {
                             Spacer(Modifier.height(3.dp))
-                            Text(state.studentNo, fontSize = 11.sp, color = colors.onSurfaceVariant)
+                            Text(state.studentNo, fontSize = 11.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant)
+                        }
+                        if (state.className.isNotBlank()) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                state.className,
+                                fontSize = 11.sp, lineHeight = 15.sp,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
-                if (state.className.isNotBlank()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        state.className,
-                        fontSize = 12.sp,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
 
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(colors.surfaceVariant.copy(alpha = 0.45f))
-                        .padding(16.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
                     if (state.semesterName.isNotBlank()) {
                         Text(
                             state.semesterName,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp, lineHeight = 15.sp,
                             color = colors.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         DrawerMetric("当前周", "第 ${state.currentWeek} 周", Modifier.weight(1f))
                         DrawerMetric("课程数", "${state.courses.size}", Modifier.weight(1f))
                     }
-                    Spacer(Modifier.height(14.dp))
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
                     Spacer(Modifier.height(10.dp))
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                    Spacer(Modifier.height(8.dp))
                     val syncTime = if (state.lastSyncMillis > 0L) {
                         DateTimeFormatter.ofPattern("M/d HH:mm")
                             .format(Instant.ofEpochMilli(state.lastSyncMillis).atZone(ZoneId.systemDefault()))
                     } else "未同步"
                     Text(
                         "上次同步  $syncTime",
-                        fontSize = 11.sp,
+                        fontSize = 10.sp, lineHeight = 14.sp,
                         color = colors.onSurfaceVariant
                     )
                 }
 
-                Spacer(Modifier.height(24.dp))
-                DrawerAction("设置", Icons.Default.Settings, onClick = onOpenSettings)
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 40.dp),
-                    color = colors.outlineVariant.copy(alpha = 0.6f)
-                )
-                DrawerAction(
-                    title = "检查更新",
-                    icon = Icons.Default.Refresh,
-                    status = when {
-                        state.updateChecking -> "正在检查…"
-                        state.updateDownloading -> "下载中 ${state.updateProgress}%"
-                        else -> null
-                    },
-                    onClick = {
-                        onClose()
-                        onCheckUpdate()
-                    }
-                )
+                Spacer(Modifier.height(16.dp))
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(colors.surfaceVariant.copy(alpha = 0.3f))
+                ) {
+                    DrawerAction("设置", Icons.Default.Settings, onClick = onOpenSettings)
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 46.dp, end = 12.dp),
+                        color = colors.outlineVariant.copy(alpha = 0.6f)
+                    )
+                    DrawerAction(
+                        title = "检查更新",
+                        icon = Icons.Default.Refresh,
+                        status = when {
+                            state.updateChecking -> "正在检查…"
+                            state.updateDownloading -> "下载中 ${state.updateProgress}%"
+                            else -> null
+                        },
+                        onClick = {
+                            onClose()
+                            onCheckUpdate()
+                        }
+                    )
+                }
                 Spacer(Modifier.height(20.dp))
             }
 
@@ -191,10 +196,10 @@ internal fun SettingsDrawer(
                     onLogout()
                     onClose()
                 }) {
-                    Text("退出登录", fontSize = 12.sp, color = colors.error)
+                    Text("退出登录", fontSize = 12.sp, lineHeight = 16.sp, color = colors.error)
                 }
                 Spacer(Modifier.weight(1f))
-                Text("v${BuildConfig.VERSION_NAME}", fontSize = 10.sp, color = colors.onSurfaceVariant)
+                Text("v${BuildConfig.VERSION_NAME}", fontSize = 10.sp, lineHeight = 14.sp, color = colors.onSurfaceVariant)
             }
         }
     }
@@ -203,11 +208,11 @@ internal fun SettingsDrawer(
 @Composable
 private fun DrawerMetric(label: String, value: String, modifier: Modifier) {
     Column(modifier) {
-        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
+        Text(label, fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(3.dp))
         Text(
             value,
-            fontSize = 20.sp,
+            fontSize = 17.sp, lineHeight = 21.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -218,16 +223,17 @@ private fun DrawerMetric(label: String, value: String, modifier: Modifier) {
 private fun DrawerAction(title: String, icon: ImageVector, status: String? = null, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 58.dp).padding(vertical = 14.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(16.dp))
+        Icon(icon, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
+            Text(title, fontSize = 13.5.sp, lineHeight = 17.5.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
             if (!status.isNullOrBlank()) {
                 Spacer(Modifier.height(3.dp))
-                Text(status, fontSize = 11.sp, color = colors.onSurfaceVariant)
+                Text(status, fontSize = 11.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant)
             }
         }
         Spacer(Modifier.width(8.dp))
