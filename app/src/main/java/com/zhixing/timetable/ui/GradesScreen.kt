@@ -17,6 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhixing.timetable.ZhiXingApp
@@ -135,7 +138,7 @@ internal fun GradesScreen(
     BackHandler(onBack = onBack)
     val colors = MaterialTheme.colorScheme
     val filterState = rememberTopAppBarState()
-    val filterScroll = TopAppBarDefaults.enterAlwaysScrollBehavior(filterState)
+    val filterScroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(filterState)
     val scope = rememberCoroutineScope()
     var year by remember { mutableStateOf("") }
     var term by remember { mutableStateOf("") }
@@ -185,21 +188,25 @@ internal fun GradesScreen(
             // 与列表共用嵌套滚动，连续收纳筛选区，避免显隐切换引起列表跳位。
             Layout(modifier = Modifier.fillMaxWidth().clipToBounds(), content = {
             Column {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 GradeFilter(
                     selected = year, options = listOf("" to "全部学年") + years.map { value ->
                         value to (value.toIntOrNull()?.let { "$it-${it + 1}" } ?: value)
-                    }, modifier = Modifier.weight(1f), onSelect = { year = it }
+                    }, modifier = Modifier.weight(1f),
+                    displayLabel = if (year.isBlank()) "学年" else year.toIntOrNull()?.let { "${it % 100}–${(it + 1) % 100}" } ?: year,
+                    onSelect = { year = it }
                 )
                 GradeFilter(
                     selected = term,
                     options = listOf("" to "全部学期", "3" to "第一学期", "12" to "第二学期"),
-                    modifier = Modifier.weight(1f), onSelect = { term = it }
+                    modifier = Modifier.weight(1f),
+                    displayLabel = when (term) { "3" -> "第一"; "12" -> "第二"; else -> "学期" },
+                    onSelect = { term = it }
                 )
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GradeFilter(status, listOf("" to "全部记录", "published" to "已出分", "pending" to "未出分"), Modifier.weight(1f)) { status = it }
-                GradeFilter(sort.name, listOf(GradeSort.SCORE_DESC.name to "成绩降序", GradeSort.SEMESTER.name to "学期排序"), Modifier.weight(1f)) { sort = GradeSort.valueOf(it) }
+                GradeFilter(status, listOf("" to "全部记录", "published" to "已出分", "pending" to "未出分"), Modifier.weight(1f),
+                    if (status.isBlank()) "全部" else if (status == "pending") "未出分" else "已出分") { status = it }
+                GradeFilter(sort.name, listOf(GradeSort.SCORE_DESC.name to "成绩降序", GradeSort.SEMESTER.name to "学期排序"), Modifier.weight(1f),
+                    if (sort == GradeSort.SCORE_DESC) "降序" else "学期序") { sort = GradeSort.valueOf(it) }
             }
             if (savedAtMillis > 0L) {
                 val time = DateTimeFormatter.ofPattern("M/d HH:mm")
@@ -274,16 +281,20 @@ internal fun GradesScreen(
 }
 
 @Composable
-private fun GradeFilter(selected: String, options: List<Pair<String, String>>, modifier: Modifier, onSelect: (String) -> Unit) {
+private fun GradeFilter(selected: String, options: List<Pair<String, String>>, modifier: Modifier,
+    displayLabel: String? = null, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val fullLabel = options.firstOrNull { it.first == selected }?.second ?: options.first().second
     Box(modifier) {
         Surface(
-            modifier = Modifier.fillMaxWidth().clickable { expanded = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { expanded = true }
+                .semantics { contentDescription = fullLabel },
             shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         ) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(options.firstOrNull { it.first == selected }?.second ?: options.first().second, Modifier.weight(1f), fontSize = 13.sp, lineHeight = 18.sp)
-                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+            Row(Modifier.padding(horizontal = 4.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(displayLabel ?: fullLabel, Modifier.weight(1f), fontSize = 12.sp, lineHeight = 18.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(12.dp))
             }
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp)) {
