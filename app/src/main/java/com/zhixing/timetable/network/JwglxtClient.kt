@@ -1,6 +1,7 @@
 package com.zhixing.timetable.network
 
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -192,6 +193,35 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
     suspend fun fetchGrades(): List<GradeItem> = withContext(Dispatchers.IO) {
         val indexUrl = "$baseUrl/cjcx/cjcx_cxDgXscj.html?gnmkdm=N305005&layout=default"
         ensureLoggedIn(get(indexUrl))
+        fetchPublishedGrades(indexUrl)
+    }
+
+    /** 成绩与当前学期课程一起缓存；课程接口失败时仍可展示已获取的正式成绩。 */
+    suspend fun fetchGradeOverview(): GradeOverview = withContext(Dispatchers.IO) {
+        val indexUrl = "$baseUrl/cjcx/cjcx_cxDgXscj.html?gnmkdm=N305005&layout=default"
+        val html = get(indexUrl)
+        ensureLoggedIn(html)
+        val (year, term) = GradeOverviewParser.semester(html)
+        val grades = fetchPublishedGrades(indexUrl)
+        try {
+            currentCoroutineContext().ensureActive()
+            val timetableIndex = "$baseUrl/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=$GNMKDM&layout=default"
+            ensureLoggedIn(get(timetableIndex))
+            val form = FormBody.Builder().add("xnm", year).add("xqm", term).build()
+            val body = client.newCall(
+                baseRequest("$baseUrl/kbcx/xskbcx_cxXsKb.html?gnmkdm=$GNMKDM", timetableIndex)
+                    .header("X-Requested-With", "XMLHttpRequest").post(form).build()
+            ).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("课程查询失败：HTTP ${response.code}")
+                response.body?.string().orEmpty()
+            }
+            ensureLoggedIn(body)
+            GradeOverview(GradeOverviewParser.merge(grades, GradeOverviewParser.pendingCourses(body, year, term)), year, term, true)
+        } catch (e: CancellationException) { throw e
+        } catch (_: Exception) { GradeOverview(grades, year, term, false) }
+    }
+
+    private suspend fun fetchPublishedGrades(indexUrl: String): List<GradeItem> {
         val items = mutableListOf<GradeItem>()
         var page = 1
         while (true) {
@@ -219,7 +249,7 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
             if (result.items.isEmpty() || page >= 100) throw JwglException("成绩列表未加载完整，请重新查询")
             page++
         }
-        items.toList()
+        return items.toList()
     }
 
     /** 判断是否被踢回登录页 */

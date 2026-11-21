@@ -10,7 +10,8 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.AtomicMoveNotSupportedException
 import java.security.MessageDigest
 
-data class CachedGrades(val items: List<GradeItem>, val savedAtMillis: Long)
+data class CachedGrades(val items: List<GradeItem>, val savedAtMillis: Long,
+    val currentYear: String = "", val currentTerm: String = "", val coursesLoaded: Boolean = false)
 
 /** 按账号隔离的私有成绩快照；空成绩也是有效缓存，写入失败不破坏上次记录。 */
 class GradeCache(private val directory: File) {
@@ -25,11 +26,13 @@ class GradeCache(private val directory: File) {
             if (json.optInt("version") != 1 || json.optString("owner") != key) return null
             val saved = json.getLong("savedAt")
             if (saved <= 0L) return null
-            CachedGrades(GradeParser.parse(json.toString()).items, saved)
+            CachedGrades(GradeParser.parse(json.toString()).items, saved,
+                json.optString("currentYear"), json.optString("currentTerm"), json.optBoolean("coursesLoaded"))
         } catch (_: Exception) { null }
     }
 
-    fun save(ownerId: String, items: List<GradeItem>, savedAtMillis: Long) {
+    fun save(ownerId: String, items: List<GradeItem>, savedAtMillis: Long,
+        currentYear: String = "", currentTerm: String = "", coursesLoaded: Boolean = false) {
         require(ownerId.isNotBlank() && savedAtMillis > 0L)
         directory.mkdirs()
         val key = accountKey(ownerId)
@@ -38,10 +41,11 @@ class GradeCache(private val directory: File) {
             rows.put(JSONObject().put("kcmc", grade.name).put("cj", grade.score)
                 .put("xf", grade.credits).put("jd", grade.gradePoint)
                 .put("xnm", grade.year).put("xqm", grade.term)
-                .put("kcxzmc", grade.nature).put("ksxz", grade.exam))
+                .put("kcxzmc", grade.nature).put("ksxz", grade.exam).put("kch_id", grade.courseId))
         }
         val json = JSONObject().put("version", 1).put("owner", key).put("savedAt", savedAtMillis)
-            .put("items", rows).put("totalCount", items.size)
+            .put("items", rows).put("totalCount", items.size).put("currentYear", currentYear)
+            .put("currentTerm", currentTerm).put("coursesLoaded", coursesLoaded)
         val temporary = Files.createTempFile(directory.toPath(), "grades-", ".tmp")
         try {
             temporary.toFile().writeText(json.toString())

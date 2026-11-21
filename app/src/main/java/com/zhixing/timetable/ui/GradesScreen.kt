@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhixing.timetable.ZhiXingApp
 import com.zhixing.timetable.network.GradeLevel
+import com.zhixing.timetable.network.GradeOverviewParser
+import com.zhixing.timetable.network.GradeOrdering
+import com.zhixing.timetable.network.GradeSort
 import androidx.compose.ui.graphics.Color
 import java.time.Instant
 import java.time.ZoneId
@@ -43,6 +46,8 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var grades by remember(ownerId) { mutableStateOf<List<GradeItem>>(emptyList()) }
     var savedAt by remember(ownerId) { mutableStateOf(0L) }
+    var currentYear by remember(ownerId) { mutableStateOf(GradeOverviewParser.currentAcademicYear()) }
+    var coursesLoaded by remember(ownerId) { mutableStateOf(false) }
     var loading by remember(ownerId) { mutableStateOf(true) }
     var error by remember(ownerId) { mutableStateOf<String?>(null) }
     var job by remember(ownerId) { mutableStateOf<Job?>(null) }
@@ -60,15 +65,19 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
                     throw JwglException("账号已变更，请返回后重新打开成绩查询")
                 }
                 client.login(username, password)
-                val result = client.fetchGrades()
+                val result = client.fetchGradeOverview()
                 if (app.prefs.username.trim() != ownerId) throw JwglException("账号已变更，请返回后重新打开成绩查询")
-                grades = result
+                grades = if (result.coursesLoaded) result.items else
+                    GradeOverviewParser.merge(result.items, grades.filter { it.unpublished })
+                currentYear = result.currentYear
+                coursesLoaded = result.coursesLoaded
                 val now = System.currentTimeMillis()
                 val saved = withContext(Dispatchers.IO) {
-                    runCatching { app.gradeCache.save(ownerId, result, now) }.isSuccess
+                    runCatching { app.gradeCache.save(ownerId, grades, now, result.currentYear, result.currentTerm, result.coursesLoaded) }.isSuccess
                 }
                 savedAt = if (saved) now else 0L
                 if (!saved) error = "成绩已更新，但本地保存失败，请稍后刷新重试"
+                else if (!result.coursesLoaded) error = "成绩已更新，未出分课程加载失败，请刷新重试"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -95,10 +104,12 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
         if (cached != null) {
             grades = cached.items
             savedAt = cached.savedAtMillis
+            currentYear = cached.currentYear.ifBlank { GradeOverviewParser.currentAcademicYear() }
+            coursesLoaded = cached.coursesLoaded
             loading = false
         } else refresh()
     }
-    GradesScreen(grades, loading, error, onBack, ::refresh, savedAt)
+    GradesScreen(grades, loading, error, onBack, ::refresh, savedAt, currentYear, coursesLoaded)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -109,18 +120,26 @@ internal fun GradesScreen(
     error: String?,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    savedAtMillis: Long = 0L
+    savedAtMillis: Long = 0L,
+    currentYear: String = GradeOverviewParser.currentAcademicYear(),
+    coursesLoaded: Boolean = true
 ) {
     BackHandler(onBack = onBack)
     val colors = MaterialTheme.colorScheme
     var year by remember { mutableStateOf("") }
     var term by remember { mutableStateOf("") }
-    val years = remember(grades) { grades.map { it.year }.filter { it.isNotBlank() }.distinct().sortedDescending() }
+    var status by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(GradeSort.SCORE_DESC) }
+    val years = remember(grades, currentYear) {
+        (grades.map { it.year } + currentYear + "2026").filter { it.isNotBlank() }.distinct().sortedDescending()
+    }
     // 刷新后若原筛选学年已不存在，回到全部，避免出现误导的空列表。
     LaunchedEffect(years) { if (year.isNotBlank() && year !in years) year = "" }
-    val filtered = remember(grades, year, term) {
-        grades.filter { (year.isBlank() || it.year == year) && (term.isBlank() || it.term == term) }
-            .sortedWith(compareByDescending<GradeItem> { it.year }.thenBy { it.term.toIntOrNull() ?: 0 }.thenBy { it.name })
+    val filtered = remember(grades, year, term, status, sort) {
+        GradeOrdering.sorted(grades.filter {
+            (year.isBlank() || it.year == year) && (term.isBlank() || it.term == term) &&
+                (status.isBlank() || if (status == "pending") it.unpublished else !it.unpublished)
+        }, sort)
     }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -153,6 +172,10 @@ internal fun GradesScreen(
                     modifier = Modifier.weight(1f), onSelect = { term = it }
                 )
             }
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GradeFilter(status, listOf("" to "全部记录", "published" to "已出分", "pending" to "未出分"), Modifier.weight(1f)) { status = it }
+                GradeFilter(sort.name, listOf(GradeSort.SCORE_DESC.name to "成绩降序", GradeSort.SEMESTER.name to "学期排序"), Modifier.weight(1f)) { sort = GradeSort.valueOf(it) }
+            }
             if (savedAtMillis > 0L) {
                 val time = DateTimeFormatter.ofPattern("M/d HH:mm")
                     .format(Instant.ofEpochMilli(savedAtMillis).atZone(ZoneId.systemDefault()))
@@ -166,22 +189,30 @@ internal fun GradesScreen(
                     }
                 }
             }
+            if (!coursesLoaded && !loading && error == null) {
+                TextButton(onClick = onRefresh, modifier = Modifier.padding(horizontal = 8.dp)) { Text("刷新并补齐未出分课程", fontSize = 12.sp) }
+            }
             if (grades.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        if (loading) "正在查询成绩…" else if (error != null) "暂时无法获取成绩" else "教务系统暂无已公布成绩",
+                        if (loading) "正在查询成绩与课程…" else if (error != null) "暂时无法获取成绩" else "暂无成绩或本学期课程记录",
                         color = colors.onSurfaceVariant, fontSize = 14.sp
                     )
                 }
             } else {
-                Text("${filtered.size} 条成绩", Modifier.padding(start = 18.dp, bottom = 10.dp), color = colors.onSurfaceVariant, fontSize = 12.sp)
+                val pending = filtered.count { it.unpublished }
+                Text("${filtered.size - pending} 条成绩 · $pending 门未出分", Modifier.padding(start = 18.dp, bottom = 10.dp), color = colors.onSurfaceVariant, fontSize = 12.sp)
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (filtered.isEmpty()) item {
-                        Text("该学期暂无已公布成绩", Modifier.padding(vertical = 32.dp), color = colors.onSurfaceVariant)
+                        Text(when (status) {
+                            "pending" -> "暂无匹配的未出分课程"
+                            "published" -> "暂无匹配的已出分成绩"
+                            else -> "暂无匹配的成绩或课程"
+                        }, Modifier.padding(vertical = 32.dp), color = colors.onSurfaceVariant)
                     }
                     items(filtered) { grade ->
                         Surface(shape = RoundedCornerShape(16.dp), color = colors.surface) {

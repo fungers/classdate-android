@@ -10,8 +10,10 @@ data class GradeItem(
     val year: String,
     val term: String,
     val nature: String,
-    val exam: String
+    val exam: String,
+    val courseId: String = ""
 ) {
+    val unpublished: Boolean get() = score.trim() in setOf("", "未公布", "未出分", "暂无成绩", "待公布", "待录入", "--", "—")
     val level: GradeLevel get() {
         val numeric = score.toDoubleOrNull()
         return if (numeric != null) when {
@@ -53,7 +55,8 @@ object GradeParser {
                 score = value(row, "cj").ifBlank { "未公布" },
                 credits = value(row, "xf"), gradePoint = value(row, "jd"),
                 year = value(row, "xnm"), term = value(row, "xqm"),
-                nature = value(row, "kcxzmc"), exam = value(row, "ksxz")
+                nature = value(row, "kcxzmc"), exam = value(row, "ksxz"),
+                courseId = value(row, "kch_id").ifBlank { value(row, "kch") }
             )
         }
         return GradePage(items, json.optInt("totalCount", items.size).coerceAtLeast(items.size))
