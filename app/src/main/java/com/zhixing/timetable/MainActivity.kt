@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zhixing.timetable.ui.AccountNavigation
 import com.zhixing.timetable.ui.LocalIsDarkTheme
 import com.zhixing.timetable.ui.LoginScreen
 import com.zhixing.timetable.ui.TimetableScreen
@@ -63,7 +64,11 @@ class MainActivity : ComponentActivity() {
                             fontScale = base.fontScale * state.fontScale
                         )
                     ) {
-                    if (state.isLoggedIn && !state.addingAccount) {
+                    AccountNavigation(
+                        isLoggedIn = state.isLoggedIn,
+                        addingAccount = state.addingAccount,
+                        onCancel = viewModel::cancelAddAccount,
+                        home = {
                         TimetableScreen(
                             state = state,
                             onSelectWeek = viewModel::selectWeek,
@@ -87,7 +92,8 @@ class MainActivity : ComponentActivity() {
                             onReminderChange = viewModel::setReminderEnabled,
                             onTestNotification = viewModel::sendTestNotification
                         )
-                    } else {
+                    },
+                    login = {
                         LoginScreen(
                             state = state,
                             onLogin = viewModel::login,
@@ -96,7 +102,7 @@ class MainActivity : ComponentActivity() {
                             onClearError = viewModel::clearLoginError,
                             onCancel = if (state.isLoggedIn) viewModel::cancelAddAccount else null
                         )
-                    }
+                    })
                     }
                 }
             }

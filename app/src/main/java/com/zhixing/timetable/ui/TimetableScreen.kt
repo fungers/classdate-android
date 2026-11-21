@@ -298,7 +298,7 @@ fun TimetableScreen(
             }
         }
 
-        if (showGrades) {
+        SlidePage(visible = showGrades, onClose = { showGrades = false }) {
             key(state.currentAccountId) {
                 GradesRoute(ownerId = state.currentAccountId, onBack = { showGrades = false })
             }

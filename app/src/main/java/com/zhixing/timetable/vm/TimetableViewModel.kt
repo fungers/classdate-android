@@ -390,6 +390,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     /** 移除本机保存的账号（不影响当前登录态） */
     fun removeAccount(studentId: String) {
         prefs.removeAccount(studentId)
+        viewModelScope.launch(Dispatchers.IO) { app.gradeCache.remove(studentId) }
         _state.update { it.copy(savedAccounts = prefs.accounts()) }
     }
 

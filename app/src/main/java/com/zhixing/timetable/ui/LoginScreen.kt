@@ -67,7 +67,7 @@ fun LoginScreen(
     var showForm by rememberSaveable { mutableStateOf(false) }
 
     val colors = MaterialTheme.colorScheme
-    val accounts = state.savedAccounts
+    val accounts = if (onCancel != null) emptyList() else state.savedAccounts
     val formVisible = accounts.isEmpty() || showForm
     val busy = state.isRefreshing
 
@@ -82,6 +82,7 @@ fun LoginScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(colors.background)
             .background(backgroundBrush)
             .imePadding()
     ) {
@@ -121,7 +122,7 @@ fun LoginScreen(
 
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "智行课程表",
+                text = if (onCancel != null) "添加账号" else "智行课程表",
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.onBackground

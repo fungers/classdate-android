@@ -12,6 +12,21 @@ data class GradeItem(
     val nature: String,
     val exam: String
 ) {
+    val level: GradeLevel get() {
+        val numeric = score.toDoubleOrNull()
+        return if (numeric != null) when {
+            numeric >= 90 -> GradeLevel.EXCELLENT
+            numeric >= 80 -> GradeLevel.GOOD
+            numeric >= 60 -> GradeLevel.PASS
+            else -> GradeLevel.FAIL
+        } else when (score) {
+            "优秀", "优" -> GradeLevel.EXCELLENT
+            "良好", "良" -> GradeLevel.GOOD
+            "中等", "中", "及格", "合格", "通过" -> GradeLevel.PASS
+            "不及格", "不合格", "未通过" -> GradeLevel.FAIL
+            else -> GradeLevel.NEUTRAL
+        }
+    }
     val yearLabel: String get() = year.toIntOrNull()?.let { "$it-${it + 1}" } ?: year
     val termLabel: String get() = when (term) {
         "3" -> "第一学期"
@@ -19,8 +34,10 @@ data class GradeItem(
         "16" -> "第三学期"
         else -> term
     }
-    val failed: Boolean get() = score.toDoubleOrNull()?.let { it < 60 } ?: (score == "不及格" || score == "不合格")
+    val failed: Boolean get() = level == GradeLevel.FAIL
 }
+
+enum class GradeLevel { EXCELLENT, GOOD, PASS, FAIL, NEUTRAL }
 
 data class GradePage(val items: List<GradeItem>, val total: Int)
 

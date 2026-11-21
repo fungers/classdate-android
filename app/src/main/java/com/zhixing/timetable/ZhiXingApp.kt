@@ -10,6 +10,8 @@ import java.io.File
  */
 class ZhiXingApp : Application() {
 
+    val gradeCache by lazy { com.zhixing.timetable.data.GradeCache(File(noBackupFilesDir, "grades")) }
+
     val prefs: AppPrefs by lazy { AppPrefs(this) }
 
     val database: AppDatabase by lazy { AppDatabase.getInstance(this) }

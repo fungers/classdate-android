@@ -20,21 +20,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhixing.timetable.ZhiXingApp
+import com.zhixing.timetable.network.GradeLevel
+import androidx.compose.ui.graphics.Color
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import com.zhixing.timetable.network.GradeItem
 import com.zhixing.timetable.network.JwglException
 import com.zhixing.timetable.network.JwglxtClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.net.SocketTimeoutException
 
-/** 使用独立教务会话，不打断课表同步；页面关闭后不保留成绩或会话。 */
+/** 优先读取当前账号本地快照；首次查询或手动刷新才访问教务。 */
 @Composable
 internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as ZhiXingApp
     val scope = rememberCoroutineScope()
     var grades by remember(ownerId) { mutableStateOf<List<GradeItem>>(emptyList()) }
+    var savedAt by remember(ownerId) { mutableStateOf(0L) }
     var loading by remember(ownerId) { mutableStateOf(true) }
     var error by remember(ownerId) { mutableStateOf<String?>(null) }
     var job by remember(ownerId) { mutableStateOf<Job?>(null) }
@@ -53,8 +61,14 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
                 }
                 client.login(username, password)
                 val result = client.fetchGrades()
-                if (app.prefs.username.trim() == ownerId) grades = result
-                else throw JwglException("账号已变更，请返回后重新打开成绩查询")
+                if (app.prefs.username.trim() != ownerId) throw JwglException("账号已变更，请返回后重新打开成绩查询")
+                grades = result
+                val now = System.currentTimeMillis()
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching { app.gradeCache.save(ownerId, result, now) }.isSuccess
+                }
+                savedAt = if (saved) now else 0L
+                if (!saved) error = "成绩已更新，但本地保存失败，请稍后刷新重试"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -71,8 +85,20 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(ownerId) { refresh() }
-    GradesScreen(grades, loading, error, onBack, ::refresh)
+    LaunchedEffect(ownerId) {
+        if (ownerId.isBlank() || app.prefs.username.trim() != ownerId) {
+            error = "账号已变更，请返回后重新打开成绩查询"
+            loading = false
+            return@LaunchedEffect
+        }
+        val cached = withContext(Dispatchers.IO) { app.gradeCache.load(ownerId) }
+        if (cached != null) {
+            grades = cached.items
+            savedAt = cached.savedAtMillis
+            loading = false
+        } else refresh()
+    }
+    GradesScreen(grades, loading, error, onBack, ::refresh, savedAt)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,7 +108,8 @@ internal fun GradesScreen(
     loading: Boolean,
     error: String?,
     onBack: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    savedAtMillis: Long = 0L
 ) {
     BackHandler(onBack = onBack)
     val colors = MaterialTheme.colorScheme
@@ -126,6 +153,11 @@ internal fun GradesScreen(
                     modifier = Modifier.weight(1f), onSelect = { term = it }
                 )
             }
+            if (savedAtMillis > 0L) {
+                val time = DateTimeFormatter.ofPattern("M/d HH:mm")
+                    .format(Instant.ofEpochMilli(savedAtMillis).atZone(ZoneId.systemDefault()))
+                Text("本地记录 · $time", Modifier.padding(start = 18.dp, bottom = 8.dp), fontSize = 11.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant)
+            }
             if (error != null) {
                 Surface(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp), color = colors.errorContainer) {
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -142,7 +174,7 @@ internal fun GradesScreen(
                     )
                 }
             } else {
-                Text("${filtered.size} 门课程", Modifier.padding(start = 18.dp, bottom = 10.dp), color = colors.onSurfaceVariant, fontSize = 12.sp)
+                Text("${filtered.size} 条成绩", Modifier.padding(start = 18.dp, bottom = 10.dp), color = colors.onSurfaceVariant, fontSize = 12.sp)
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
@@ -156,7 +188,7 @@ internal fun GradesScreen(
                             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(grade.name, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(grade.score, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = if (grade.failed) colors.error else colors.primary)
+                                    Text(grade.score, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = gradeScoreColor(grade.level))
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 Text(
@@ -194,5 +226,17 @@ private fun GradeFilter(selected: String, options: List<Pair<String, String>>, m
                 DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; onSelect(value) })
             }
         }
+    }
+}
+
+@Composable
+private fun gradeScoreColor(level: GradeLevel): Color {
+    val dark = LocalIsDarkTheme.current
+    return when (level) {
+        GradeLevel.EXCELLENT -> if (dark) Color(0xFF78D7AA) else Color(0xFF16764D)
+        GradeLevel.GOOD -> MaterialTheme.colorScheme.primary
+        GradeLevel.PASS -> if (dark) Color(0xFFF0CB7D) else Color(0xFF8A6100)
+        GradeLevel.FAIL -> MaterialTheme.colorScheme.error
+        GradeLevel.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 }
