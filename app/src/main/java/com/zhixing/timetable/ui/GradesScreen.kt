@@ -25,6 +25,14 @@ import com.zhixing.timetable.network.GradeOverviewParser
 import com.zhixing.timetable.network.GradeOrdering
 import com.zhixing.timetable.network.GradeSort
 import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -126,6 +134,9 @@ internal fun GradesScreen(
 ) {
     BackHandler(onBack = onBack)
     val colors = MaterialTheme.colorScheme
+    val filterState = rememberTopAppBarState()
+    val filterScroll = TopAppBarDefaults.enterAlwaysScrollBehavior(filterState)
+    val scope = rememberCoroutineScope()
     var year by remember { mutableStateOf("") }
     var term by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
@@ -151,6 +162,16 @@ internal fun GradesScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回") }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        scope.launch {
+                            val target = if (filterState.collapsedFraction > 0.5f) 0f else filterState.heightOffsetLimit
+                            animate(filterState.heightOffset, target, animationSpec = tween(200)) { value, _ -> filterState.heightOffset = value }
+                        }
+                    }) {
+                        Icon(Icons.Default.ArrowDropDown,
+                            if (filterState.collapsedFraction > 0.5f) "展开筛选" else "收起筛选",
+                            Modifier.rotate(180f * (1f - filterState.collapsedFraction)))
+                    }
                     if (loading) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     } else IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "刷新成绩") }
@@ -159,7 +180,11 @@ internal fun GradesScreen(
             )
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+            .nestedScroll(filterScroll.nestedScrollConnection)) {
+            // 与列表共用嵌套滚动，连续收纳筛选区，避免显隐切换引起列表跳位。
+            Layout(modifier = Modifier.fillMaxWidth().clipToBounds(), content = {
+            Column {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GradeFilter(
                     selected = year, options = listOf("" to "全部学年") + years.map { value ->
@@ -168,7 +193,7 @@ internal fun GradesScreen(
                 )
                 GradeFilter(
                     selected = term,
-                    options = listOf("" to "全部学期", "3" to "第一学期", "12" to "第二学期", "16" to "第三学期"),
+                    options = listOf("" to "全部学期", "3" to "第一学期", "12" to "第二学期"),
                     modifier = Modifier.weight(1f), onSelect = { term = it }
                 )
             }
@@ -180,6 +205,15 @@ internal fun GradesScreen(
                 val time = DateTimeFormatter.ofPattern("M/d HH:mm")
                     .format(Instant.ofEpochMilli(savedAtMillis).atZone(ZoneId.systemDefault()))
                 Text("本地记录 · $time", Modifier.padding(start = 18.dp, bottom = 8.dp), fontSize = 11.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant)
+            }
+            }
+            }) { measurables, constraints ->
+                val full = measurables.single().measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                filterState.heightOffsetLimit = -full.height.toFloat()
+                val offset = filterState.heightOffset.roundToInt()
+                layout(full.width, (full.height + offset).coerceAtLeast(0)) {
+                    full.placeRelative(0, offset)
+                }
             }
             if (error != null) {
                 Surface(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp), color = colors.errorContainer) {
@@ -204,8 +238,8 @@ internal fun GradesScreen(
                 Text("${filtered.size - pending} 条成绩 · $pending 门未出分", Modifier.padding(start = 18.dp, bottom = 10.dp), color = colors.onSurfaceVariant, fontSize = 12.sp)
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (filtered.isEmpty()) item {
                         Text(when (status) {
@@ -215,20 +249,20 @@ internal fun GradesScreen(
                         }, Modifier.padding(vertical = 32.dp), color = colors.onSurfaceVariant)
                     }
                     items(filtered) { grade ->
-                        Surface(shape = RoundedCornerShape(16.dp), color = colors.surface) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text(grade.name, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(grade.score, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = gradeScoreColor(grade.level))
+                        Surface(shape = RoundedCornerShape(12.dp), color = colors.surface) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(grade.name, Modifier.weight(1f), fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(grade.score, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = gradeScoreColor(grade.level))
                                 }
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(4.dp))
                                 Text(
                                     "学分 ${grade.credits.ifBlank { "—" }}  ·  绩点 ${grade.gradePoint.ifBlank { "—" }}",
-                                    fontSize = 12.sp, lineHeight = 17.sp, color = colors.onSurfaceVariant
+                                    fontSize = 11.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant
                                 )
                                 Text(
                                     listOf(grade.yearLabel, grade.termLabel, grade.nature, grade.exam.takeUnless { it == "正常考试" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
-                                    modifier = Modifier.padding(top = 4.dp), fontSize = 11.sp, lineHeight = 16.sp, color = colors.onSurfaceVariant
+                                    modifier = Modifier.padding(top = 2.dp), fontSize = 11.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant
                                 )
                             }
                         }
