@@ -1,0 +1,198 @@
+package com.zhixing.timetable.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zhixing.timetable.ZhiXingApp
+import com.zhixing.timetable.network.GradeItem
+import com.zhixing.timetable.network.JwglException
+import com.zhixing.timetable.network.JwglxtClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import java.io.IOException
+import java.net.SocketTimeoutException
+
+/** 使用独立教务会话，不打断课表同步；页面关闭后不保留成绩或会话。 */
+@Composable
+internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
+    val app = LocalContext.current.applicationContext as ZhiXingApp
+    val scope = rememberCoroutineScope()
+    var grades by remember(ownerId) { mutableStateOf<List<GradeItem>>(emptyList()) }
+    var loading by remember(ownerId) { mutableStateOf(true) }
+    var error by remember(ownerId) { mutableStateOf<String?>(null) }
+    var job by remember(ownerId) { mutableStateOf<Job?>(null) }
+
+    fun refresh() {
+        job?.cancel()
+        job = scope.launch {
+            loading = true
+            error = null
+            val client = JwglxtClient()
+            try {
+                val username = app.prefs.username.trim()
+                val password = app.prefs.password
+                if (ownerId.isBlank() || username != ownerId || password.isBlank()) {
+                    throw JwglException("账号已变更，请返回后重新打开成绩查询")
+                }
+                client.login(username, password)
+                val result = client.fetchGrades()
+                if (app.prefs.username.trim() == ownerId) grades = result
+                else throw JwglException("账号已变更，请返回后重新打开成绩查询")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = when (e) {
+                    is JwglException -> e.message ?: "教务系统暂时无法查询"
+                    is SocketTimeoutException -> "连接教务系统超时，请重试"
+                    is IOException -> "网络异常，请检查网络后重试"
+                    else -> "成绩查询失败，请稍后重试"
+                }
+            } finally {
+                client.clearSession()
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(ownerId) { refresh() }
+    GradesScreen(grades, loading, error, onBack, ::refresh)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun GradesScreen(
+    grades: List<GradeItem>,
+    loading: Boolean,
+    error: String?,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val colors = MaterialTheme.colorScheme
+    var year by remember { mutableStateOf("") }
+    var term by remember { mutableStateOf("") }
+    val years = remember(grades) { grades.map { it.year }.filter { it.isNotBlank() }.distinct().sortedDescending() }
+    // 刷新后若原筛选学年已不存在，回到全部，避免出现误导的空列表。
+    LaunchedEffect(years) { if (year.isNotBlank() && year !in years) year = "" }
+    val filtered = remember(grades, year, term) {
+        grades.filter { (year.isBlank() || it.year == year) && (term.isBlank() || it.term == term) }
+            .sortedWith(compareByDescending<GradeItem> { it.year }.thenBy { it.term.toIntOrNull() ?: 0 }.thenBy { it.name })
+    }
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = colors.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("成绩查询", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回") }
+                },
+                actions = {
+                    if (loading) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "刷新成绩") }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface)
+            )
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GradeFilter(
+                    selected = year, options = listOf("" to "全部学年") + years.map { value ->
+                        value to (value.toIntOrNull()?.let { "$it-${it + 1}" } ?: value)
+                    }, modifier = Modifier.weight(1f), onSelect = { year = it }
+                )
+                GradeFilter(
+                    selected = term,
+                    options = listOf("" to "全部学期", "3" to "第一学期", "12" to "第二学期", "16" to "第三学期"),
+                    modifier = Modifier.weight(1f), onSelect = { term = it }
+                )
+            }
+            if (error != null) {
+                Surface(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp), color = colors.errorContainer) {
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(error, Modifier.weight(1f), fontSize = 12.sp, lineHeight = 18.sp, color = colors.onErrorContainer)
+                        TextButton(onClick = onRefresh, enabled = !loading) { Text("重试") }
+                    }
+                }
+            }
+            if (grades.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (loading) "正在查询成绩…" else if (error != null) "暂时无法获取成绩" else "教务系统暂无已公布成绩",
+                        color = colors.onSurfaceVariant, fontSize = 14.sp
+                    )
+                }
+            } else {
+                Text("${filtered.size} 门课程", Modifier.padding(start = 18.dp, bottom = 10.dp), color = colors.onSurfaceVariant, fontSize = 12.sp)
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (filtered.isEmpty()) item {
+                        Text("该学期暂无已公布成绩", Modifier.padding(vertical = 32.dp), color = colors.onSurfaceVariant)
+                    }
+                    items(filtered) { grade ->
+                        Surface(shape = RoundedCornerShape(16.dp), color = colors.surface) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(grade.name, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(grade.score, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = if (grade.failed) colors.error else colors.primary)
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "学分 ${grade.credits.ifBlank { "—" }}  ·  绩点 ${grade.gradePoint.ifBlank { "—" }}",
+                                    fontSize = 12.sp, lineHeight = 17.sp, color = colors.onSurfaceVariant
+                                )
+                                Text(
+                                    listOf(grade.yearLabel, grade.termLabel, grade.nature, grade.exam.takeUnless { it == "正常考试" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+                                    modifier = Modifier.padding(top = 4.dp), fontSize = 11.sp, lineHeight = 16.sp, color = colors.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradeFilter(selected: String, options: List<Pair<String, String>>, modifier: Modifier, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().clickable { expanded = true },
+            shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        ) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(options.firstOrNull { it.first == selected }?.second ?: options.first().second, Modifier.weight(1f), fontSize = 13.sp, lineHeight = 18.sp)
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; onSelect(value) })
+            }
+        }
+    }
+}

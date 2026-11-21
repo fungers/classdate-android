@@ -1,0 +1,44 @@
+package com.zhixing.timetable.network
+
+import org.json.JSONObject
+
+data class GradeItem(
+    val name: String,
+    val score: String,
+    val credits: String,
+    val gradePoint: String,
+    val year: String,
+    val term: String,
+    val nature: String,
+    val exam: String
+) {
+    val yearLabel: String get() = year.toIntOrNull()?.let { "$it-${it + 1}" } ?: year
+    val termLabel: String get() = when (term) {
+        "3" -> "第一学期"
+        "12" -> "第二学期"
+        "16" -> "第三学期"
+        else -> term
+    }
+    val failed: Boolean get() = score.toDoubleOrNull()?.let { it < 60 } ?: (score == "不及格" || score == "不合格")
+}
+
+data class GradePage(val items: List<GradeItem>, val total: Int)
+
+object GradeParser {
+    fun parse(body: String): GradePage {
+        val json = JSONObject(body)
+        val rows = json.optJSONArray("items") ?: throw JwglException("教务系统未返回成绩列表，请稍后重试")
+        fun value(row: JSONObject, key: String) = if (row.isNull(key)) "" else row.optString(key).trim()
+        val items = (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            GradeItem(
+                name = value(row, "kcmc").ifBlank { "未命名课程" },
+                score = value(row, "cj").ifBlank { "未公布" },
+                credits = value(row, "xf"), gradePoint = value(row, "jd"),
+                year = value(row, "xnm"), term = value(row, "xqm"),
+                nature = value(row, "kcxzmc"), exam = value(row, "ksxz")
+            )
+        }
+        return GradePage(items, json.optInt("totalCount", items.size).coerceAtLeast(items.size))
+    }
+}

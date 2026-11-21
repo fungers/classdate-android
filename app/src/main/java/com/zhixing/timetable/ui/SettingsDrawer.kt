@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,6 +55,7 @@ internal fun SettingsDrawer(
     state: TimetableUiState,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenGrades: () -> Unit,
     onLogout: () -> Unit,
     onCheckUpdate: () -> Unit
 ) {
@@ -165,6 +167,11 @@ internal fun SettingsDrawer(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(colors.surfaceVariant.copy(alpha = 0.3f))
                 ) {
+                    DrawerAction("成绩查询", Icons.Default.DateRange, onClick = onOpenGrades)
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 46.dp, end = 12.dp),
+                        color = colors.outlineVariant.copy(alpha = 0.6f)
+                    )
                     DrawerAction("设置", Icons.Default.Settings, onClick = onOpenSettings)
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 46.dp, end = 12.dp),

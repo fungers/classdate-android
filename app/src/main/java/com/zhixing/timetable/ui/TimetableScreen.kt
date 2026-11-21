@@ -150,6 +150,7 @@ fun TimetableScreen(
     // 每点一次就换一次 key，弹层一定是全新打开的，不会因为同一门课状态没变而不显示
     var detailToken by remember { mutableStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
+    var showGrades by remember { mutableStateOf(false) }
     // 0 = 课表页，1 = 设置页全屏。系统侧滑返回时这个值直接跟着手指走，
     // 所以设置页是「跟手」退出的，不是播一段固定动画。
     val settingsProgress = remember { Animatable(0f) }
@@ -207,6 +208,10 @@ fun TimetableScreen(
                         onOpenSettings = {
                             scope.launch { drawerState.close() }
                             openSettings()
+                        },
+                        onOpenGrades = {
+                            scope.launch { drawerState.close() }
+                            showGrades = true
                         },
                         onLogout = onLogout,
                         onCheckUpdate = onCheckUpdate
@@ -290,6 +295,12 @@ fun TimetableScreen(
                     onCheckUpdate = onCheckUpdate,
                     onLogout = onLogout
                 )
+            }
+        }
+
+        if (showGrades) {
+            key(state.currentAccountId) {
+                GradesRoute(ownerId = state.currentAccountId, onBack = { showGrades = false })
             }
         }
 

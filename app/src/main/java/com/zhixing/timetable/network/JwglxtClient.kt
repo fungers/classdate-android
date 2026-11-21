@@ -1,5 +1,7 @@
 package com.zhixing.timetable.network
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
@@ -184,6 +186,40 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
         } else {
             result
         }
+    }
+
+    /** 读取当前登录学生的全部成绩，分页完整后再交给页面筛选。 */
+    suspend fun fetchGrades(): List<GradeItem> = withContext(Dispatchers.IO) {
+        val indexUrl = "$baseUrl/cjcx/cjcx_cxDgXscj.html?gnmkdm=N305005&layout=default"
+        ensureLoggedIn(get(indexUrl))
+        val items = mutableListOf<GradeItem>()
+        var page = 1
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val form = FormBody.Builder()
+                .add("xnm", "").add("xqm", "")
+                .add("_search", "false")
+                .add("queryModel.showCount", "100")
+                .add("queryModel.currentPage", page.toString())
+                .add("queryModel.sortName", "").add("queryModel.sortOrder", "asc")
+                .add("time", "0").build()
+            val body = client.newCall(
+                baseRequest("$baseUrl/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005", indexUrl)
+                    .header("X-Requested-With", "XMLHttpRequest").post(form).build()
+            ).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("成绩查询失败：HTTP ${response.code}")
+                response.body?.string().orEmpty()
+            }
+            ensureLoggedIn(body)
+            val result = try { GradeParser.parse(body) } catch (e: JwglException) {
+                throw e
+            } catch (_: Exception) { throw JwglException("成绩数据格式异常，请稍后重试") }
+            items.addAll(result.items)
+            if (items.size >= result.total) break
+            if (result.items.isEmpty() || page >= 100) throw JwglException("成绩列表未加载完整，请重新查询")
+            page++
+        }
+        items.toList()
     }
 
     /** 判断是否被踢回登录页 */
