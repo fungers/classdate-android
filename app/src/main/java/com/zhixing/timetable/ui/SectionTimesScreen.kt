@@ -135,7 +135,7 @@ fun SectionTimesScreen(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .edgeBounce().verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
             ) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {

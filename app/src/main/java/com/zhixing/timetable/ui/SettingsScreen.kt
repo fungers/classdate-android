@@ -172,7 +172,7 @@ fun SettingsScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .edgeBounce().verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
         ) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -377,7 +377,7 @@ fun SettingsScreen(
                 TextButton(onClick = { showDatePicker = false }) { Text("取消") }
             }
         ) {
-            DatePicker(state = pickerState, showModeToggle = false)
+            DatePicker(state = pickerState, showModeToggle = false, modifier = Modifier.edgeBounce().edgeBounce(horizontal = true))
         }
     }
 
@@ -692,7 +692,7 @@ internal fun AboutDialog(onDismiss: () -> Unit) {
             Text("关于智行课程表", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         },
         text = {
-            Column {
+            Column(Modifier.edgeBounce().verticalScroll(rememberScrollState())) {
                 Text(
                     "版本 ${BuildConfig.VERSION_NAME}",
                     fontSize = 12.sp,

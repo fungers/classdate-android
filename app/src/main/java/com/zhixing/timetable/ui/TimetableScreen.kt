@@ -404,7 +404,7 @@ private fun TimetableHeader(
                         DropdownMenu(
                             expanded = weekMenuExpanded,
                             onDismissRequest = { weekMenuExpanded = false },
-                            modifier = Modifier.heightIn(max = 380.dp),
+                            modifier = Modifier.heightIn(max = 380.dp).edgeBounce(),
                             containerColor = colors.surface,
                             shape = RoundedCornerShape(14.dp)
                         ) {
@@ -490,7 +490,7 @@ private fun TimetableHeader(
                     onDismissRequest = { accountMenuExpanded = false },
                     containerColor = colors.surface,
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.width(268.dp)
+                    modifier = Modifier.width(268.dp).edgeBounce()
                 ) {
                     state.savedAccounts.forEach { account ->
                         val isCurrent = account.studentId == state.currentAccountId
@@ -703,7 +703,7 @@ private fun WeekPager(
 
     HorizontalPager(
         state = pagerState,
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize().edgeBounce(horizontal = true)
     ) { page ->
         val week = page + 1
         Column(Modifier.fillMaxSize()) {
@@ -737,7 +737,7 @@ private fun TimetableGrid(
             Modifier
                 .fillMaxSize()
                 .background(colors.surface)
-                .verticalScroll(scrollState)
+                .edgeBounce().verticalScroll(scrollState)
         ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val dayWidth: Dp = (maxWidth - TIME_COLUMN_WIDTH) / days.size
@@ -1002,7 +1002,7 @@ private fun EmptyTimetable(state: TimetableUiState, onRefresh: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .edgeBounce().verticalScroll(rememberScrollState())
             .padding(horizontal = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -1087,6 +1087,7 @@ private fun CourseDetailSheet(
     }
 
     ModalBottomSheet(
+        modifier = Modifier.edgeBounce(clip = false),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surface,
@@ -1101,6 +1102,7 @@ private fun CourseDetailSheet(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {}
+                .verticalScroll(rememberScrollState())
                 .padding(bottom = 20.dp)
         ) {
             // 顶部那条小横条
@@ -1247,7 +1249,7 @@ private fun UpdateDialog(
             )
         },
         text = {
-            Column {
+            Column(Modifier.edgeBounce().verticalScroll(rememberScrollState())) {
                 Text(
                     text = "当前版本 v${BuildConfig.VERSION_NAME}",
                     fontSize = 12.sp,

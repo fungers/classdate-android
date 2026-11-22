@@ -1,5 +1,7 @@
 package com.zhixing.timetable.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -96,6 +98,7 @@ fun courseColor(key: String, dark: Boolean): Color {
     return palette[index]
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ZhiXingTheme(themeMode: Int, content: @Composable () -> Unit) {
     val dark = when (themeMode) {
@@ -107,7 +110,7 @@ fun ZhiXingTheme(themeMode: Int, content: @Composable () -> Unit) {
         colorScheme = if (dark) DarkColors else LightColors,
         typography = ZhiXingTypography
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalIsDarkTheme provides dark) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalIsDarkTheme provides dark, LocalOverscrollConfiguration provides null) {
             content()
         }
     }

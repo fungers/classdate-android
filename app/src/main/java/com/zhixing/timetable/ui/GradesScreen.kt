@@ -3,6 +3,8 @@ package com.zhixing.timetable.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,6 +30,7 @@ import com.zhixing.timetable.network.GradeOverviewParser
 import com.zhixing.timetable.network.GradeOrdering
 import com.zhixing.timetable.network.GradeSort
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.clipToBounds
@@ -123,7 +126,7 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
     GradesScreen(grades, loading, error, onBack, ::refresh, savedAt, currentYear, coursesLoaded)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun GradesScreen(
     grades: List<GradeItem>,
@@ -139,6 +142,7 @@ internal fun GradesScreen(
     val colors = MaterialTheme.colorScheme
     val filterState = rememberTopAppBarState()
     val filterScroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(filterState)
+    val edgeBounce = rememberEdgeBounce()
     val scope = rememberCoroutineScope()
     var year by remember { mutableStateOf("") }
     var term by remember { mutableStateOf("") }
@@ -184,6 +188,7 @@ internal fun GradesScreen(
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+            .nestedScroll(edgeBounce.connection)
             .nestedScroll(filterScroll.nestedScrollConnection)) {
             // 与列表共用嵌套滚动，连续收纳筛选区，避免显隐切换引起列表跳位。
             Layout(modifier = Modifier.fillMaxWidth().clipToBounds(), content = {
@@ -243,8 +248,11 @@ internal fun GradesScreen(
             } else {
                 val pending = filtered.count { it.unpublished }
                 Text("${filtered.size - pending} 条成绩 · $pending 门未出分", Modifier.padding(start = 18.dp, bottom = 10.dp), color = colors.onSurfaceVariant, fontSize = 12.sp)
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                // 使用列表位移回弹，避免与系统拉伸效果叠加；标题、筛选和计数保持固定。
+                CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
                 LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth(),
+                    Modifier.fillMaxSize().graphicsLayer { translationY = edgeBounce.offset },
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -275,6 +283,8 @@ internal fun GradesScreen(
                         }
                     }
                 }
+                }
+                }
             }
         }
     }
@@ -297,7 +307,7 @@ private fun GradeFilter(selected: String, options: List<Pair<String, String>>, m
                 Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(12.dp))
             }
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp).edgeBounce()) {
             options.forEach { (value, label) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; onSelect(value) })
             }

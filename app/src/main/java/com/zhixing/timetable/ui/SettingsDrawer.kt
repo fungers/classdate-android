@@ -85,7 +85,7 @@ internal fun SettingsDrawer(
             }
 
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState())
+                Modifier.weight(1f).edgeBounce().verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp)
             ) {
                 Spacer(Modifier.height(8.dp))
