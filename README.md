@@ -3,7 +3,7 @@
 广西职业师范学院（正方教务 `jwglxt`）课表客户端：登录一次把本学期课表抓到本地，之后没网也能看。Kotlin + Jetpack Compose 原生应用，无广告、无埋点。
 
 - 包名 `com.zhixing.timetable`
-- 当前版本 **1.0.66**（versionCode 68）
+- 当前版本 **1.0.71**（versionCode 73）
 - 最低 Android 8.0（API 26）；`compileSdk 36` / `targetSdk 34`
 - 下载：[Releases](https://github.com/Fungers/fungers-kecheng/releases) 里每个版本都带 APK，直接覆盖安装即可
 
@@ -25,7 +25,7 @@
 | 多账号 | 多个账号同时在线，缓存按学号隔离；侧边栏点头像切号，切过去先显示本地缓存，再后台静默刷新 |
 | 非本周课程 | 开关打开后其他周的课以半透明 ghost 卡垫在本周课下面（细描边、文字压淡）；同一时段只显示一门，本周优先、其次之后最近的周次 |
 | 课程详情 | 点课程从底部弹出详情卡：周次、节次与时间、教室、教师，每行都能长按复制 |
-| 成绩查询 | 侧边栏进成绩页，用独立教务会话，不打断课表同步；按学期筛，退出即丢弃，不在本地保存 |
+| 成绩查询 | 侧边栏进成绩页，用当前账号走独立教务会话查询，不打断课表同步。可按全部/学年/学期、出分状态筛选，支持按成绩或学期排序；刷新时会把当前学期课表里还没出分的课程一起补进来。结果按账号缓存在本地，刷新失败仍显示旧记录，换账号即隔离 |
 | 上课提醒 | 课前提醒 + 课中胶囊：前台服务持有通知、看门狗闹钟互相续排，被系统划掉能自愈补发 |
 | 流体云 | Android 16（API 36）Live Updates：`BigTextStyle` + 申请 promoted ongoing，系统 chronometer 走秒；课前胶囊显示教室，上课后显示「X分下课」 |
 | 桌面小组件 | 4x2 长条「今日X，还有 N 门课要上」+ 当天课块；2x2 方块紧凑版。字号按卡片实际宽度换算成 px 下发 |
@@ -41,14 +41,14 @@
 
 | 版本 | 主要内容 |
 | --- | --- |
+| [1.0.71](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.0.71) | 成绩筛选改成先回顶再展开，学年/学期/出分状态/排序一行四列 |
+| [1.0.70](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.0.70) | 成绩页筛选区跟手上滑收纳，成绩卡收紧到 12dp 圆角 |
+| [1.0.69](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.0.69) | 补 2026-2027 学年、未出分课程，新增出分状态筛选与成绩排序 |
+| [1.0.68](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.0.68) | 成绩按账号缓存，成绩页与添加账号补滑入滑出动画，成绩分色 |
+| [1.0.67](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.0.67) | 侧边栏新增成绩查询，支持学年学期筛选与补考等考试性质 |
 | [1.0.66](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.0.66) | 修切周时顶栏跳动，去掉课程卡装饰横条与菜单图标背景 |
-| [1.0.65](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.0.65) | 课表首页视觉升级，优化小屏周次布局 |
-| [1.0.64](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.0.64) | 再收紧侧边栏间距，多尺寸验证 |
-| [1.0.63](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.0.63) | 重构侧边栏账号信息与操作区布局 |
-| [1.0.62](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.0.62) | 精简设置页解释性小字 |
-| [1.0.61](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.0.61) | 流体云倒计时按每节作息计算，课间显示休息倒计时 |
 
-- 从 1.0.5 到 1.0.66 共 58 个版本，中间 `1.0.26`、`1.0.28` 的功能分别由 `1.0.27`、`1.0.29` 直接顶掉，没有单独出包。
+- 从 1.0.5 到 1.0.71 共 63 个版本，中间 `1.0.26`、`1.0.28` 的功能分别由 `1.0.27`、`1.0.29` 直接顶掉，没有单独出包。
 - 更早的版本（1.0.5 起）Release 里也都能翻到，更新说明按当时的改动原样保留。
 
 ## 截图
@@ -57,8 +57,10 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `docs/previews/1.0.66-home-light.png` | 1.0.66 课表首页（浅色） |
+| `docs/previews/1.0.66-home-light.png` | 课表首页（浅色） |
 | `docs/previews/1.0.66-home-small-dark.png` | 小屏 + 深色 + 大字号 |
+| `docs/previews/1.0.71-grades-light.png` | 成绩页，四列筛选 + 紧凑卡片 |
+| `docs/previews/1.0.71-grades-small-dark.png` | 成绩页小屏深色 |
 | `docs/screenshots/*` | 早期版本的登录、设置、横屏、平板、6 天/5 天等截图 |
 
 ## 解析字段
