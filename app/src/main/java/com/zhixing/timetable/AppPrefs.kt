@@ -59,6 +59,32 @@ class AppPrefs(context: Context) {
         get() = sp.getLong(KEY_LAST_SYNC, 0L)
         set(value) = sp.edit().putLong(KEY_LAST_SYNC, value).apply()
 
+    fun lastSyncFor(owner: String): Long = sp.getLong("last_sync_owner_$owner", 0L)
+
+    fun recordSync(owner: String, time: Long) {
+        sp.edit().putLong(KEY_LAST_SYNC, time).putLong("last_sync_owner_$owner", time).apply()
+    }
+
+    fun lastAutoSyncAttempt(owner: String): Long = sp.getLong("auto_sync_attempt_$owner", 0L)
+
+    fun markAutoSyncAttempt(owner: String, time: Long) {
+        check(sp.edit().putLong("auto_sync_attempt_$owner", time).commit())
+    }
+
+    fun dailySyncAttempt(owner: String): String = sp.getString("daily_sync_attempt_$owner", "").orEmpty()
+
+    fun markDailySyncAttempt(owner: String, date: String) {
+        // 请求前同步落盘，进程被回收后也不会同一天反复登录教务。
+        check(sp.edit().putString("daily_sync_attempt_$owner", date).commit())
+    }
+
+    fun migrateSyncTimestamp() {
+        val owner = username.trim()
+        if (owner.isNotBlank() && !sp.contains("last_sync_owner_$owner")) {
+            sp.edit().putLong("last_sync_owner_$owner", lastSync).apply()
+        }
+    }
+
     /** 上次启动时的版本号，用来判断是不是刚更新完，从而清掉残留安装包 */
     var lastVersionName: String
         get() = sp.getString(KEY_LAST_VERSION, "") ?: ""
@@ -152,6 +178,7 @@ class AppPrefs(context: Context) {
 
     /** 切换到指定账号：把账号写入「当前登录」字段 */
     fun switchAccount(account: SavedAccount) {
+        lastSync = lastSyncFor(account.studentId)
         username = account.studentId
         password = account.password
         if (account.name.isNotBlank()) studentName = account.name

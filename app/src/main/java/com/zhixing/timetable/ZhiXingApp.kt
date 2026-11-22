@@ -10,6 +10,8 @@ import java.io.File
  */
 class ZhiXingApp : Application() {
 
+    internal val dailySync by lazy { com.zhixing.timetable.sync.DailyTimetableSync(this) }
+
     val gradeCache by lazy { com.zhixing.timetable.data.GradeCache(File(noBackupFilesDir, "grades")) }
 
     val prefs: AppPrefs by lazy { AppPrefs(this) }
@@ -22,6 +24,8 @@ class ZhiXingApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        prefs.migrateSyncTimestamp()
+        com.zhixing.timetable.sync.DailySyncScheduler.schedule(this)
         cleanupUpdatePackagesAfterUpgrade()
         // 每次进程启动顺手重建桌面卡片：升级后不用等系统那半小时的定时刷新
         runCatching { TimetableWidgetProvider.refresh(this) }

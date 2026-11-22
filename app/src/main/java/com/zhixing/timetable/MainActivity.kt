@@ -30,6 +30,11 @@ import com.zhixing.timetable.vm.TimetableViewModel
  */
 class MainActivity : ComponentActivity() {
 
+    override fun onStart() {
+        super.onStart()
+        (application as ZhiXingApp).dailySync.onOpen()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

@@ -183,11 +183,15 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         // 老版本的整表缓存归属到当前账号
         viewModelScope.launch { repo.adoptLegacyRows() }
 
-        // 已保存账号且长时间未同步时，静默刷新一次
-        val stale = prefs.lastSync == 0L ||
-            System.currentTimeMillis() - prefs.lastSync > 6 * 60 * 60 * 1000L
-        if (prefs.hasCredentials() && stale) {
-            refresh(silent = true)
+        // 后台同步完成只更新资料，不把用户正在查看的周次跳回本周。
+        viewModelScope.launch {
+            repo.syncUpdates.collect { owner ->
+                if (owner == accountId.value && owner == prefs.username.trim()) {
+                    _state.update { it.copy(lastSyncMillis = prefs.lastSync,
+                        studentName = prefs.studentName, className = prefs.className,
+                        semesterName = prefs.semesterName, semesterStartMillis = prefs.semesterStart) }
+                }
+            }
         }
 
         // 每次启动静默检查一次更新（有新版本才弹窗）
@@ -356,6 +360,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         syncing = false
 
         prefs.switchAccount(account)
+        com.zhixing.timetable.sync.DailySyncScheduler.schedule(app)
         accountId.value = account.studentId
         _state.update {
             it.copy(
@@ -434,6 +439,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** 同步成功后同步界面状态 */
     private fun applySyncResult(result: TimetableFetchResult) {
+        com.zhixing.timetable.sync.DailySyncScheduler.schedule(app)
         val startDate = millisToDate(prefs.semesterStart)
         val currentWeek = if (startDate != null) WeekUtils.weekOf(startDate) else 1
         _state.update { state ->
@@ -555,6 +561,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         syncJob?.cancel()
         syncing = false
         repo.logout()
+        com.zhixing.timetable.sync.DailySyncScheduler.schedule(app)
         accountId.value = ""
         _state.update {
             it.copy(

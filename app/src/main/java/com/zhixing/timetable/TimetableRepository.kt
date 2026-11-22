@@ -6,6 +6,12 @@ import com.zhixing.timetable.network.JwglException
 import com.zhixing.timetable.network.JwglxtClient
 import com.zhixing.timetable.network.TimetableFetchResult
 import com.zhixing.timetable.util.WeekUtils
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.zhixing.timetable.sync.DailySyncPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -27,6 +33,27 @@ class TimetableRepository(
 ) {
 
     private val client = JwglxtClient()
+    private val syncMutex = Mutex()
+    private val updates = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val syncUpdates = updates.asSharedFlow()
+
+    /** 与手动同步串行；锁内重新检查日期和账号，避免前台/后台重复登录。 */
+    suspend fun syncAutomatically(allowStale: Boolean = false): String? = syncMutex.withLock {
+        val owner = prefs.username.trim()
+        val password = prefs.password
+        if (owner.isBlank() || password.isBlank()) return@withLock null
+        val now = System.currentTimeMillis()
+        val dailyDue = DailySyncPolicy.isDue(now, prefs.dailySyncAttempt(owner), prefs.lastSyncFor(owner))
+        val due = dailyDue || (allowStale && DailySyncPolicy.isDueOnOpen(now,
+            prefs.dailySyncAttempt(owner), prefs.lastSyncFor(owner), prefs.lastAutoSyncAttempt(owner)))
+        if (!due) return@withLock null
+        withContext(Dispatchers.IO) {
+            if (dailyDue) prefs.markDailySyncAttempt(owner, DailySyncPolicy.dateKey(now))
+            prefs.markAutoSyncAttempt(owner, now)
+        }
+        syncLocked(owner, password, currentOnly = true)
+        owner
+    }
 
     fun observeCourses(ownerId: String): Flow<List<CourseEntity>> = dao.observeByOwner(ownerId)
 
@@ -41,16 +68,27 @@ class TimetableRepository(
     /**
      * 登录并同步课表。成功返回抓取结果，失败抛出 [SyncException]。
      */
-    suspend fun sync(username: String, password: String): TimetableFetchResult {
+    suspend fun sync(username: String, password: String): TimetableFetchResult = syncMutex.withLock {
+        syncLocked(username, password)
+    }
+
+    private suspend fun syncLocked(username: String, password: String, currentOnly: Boolean = false): TimetableFetchResult {
         if (username.isBlank()) throw SyncException("请输入学号")
         if (password.isBlank()) throw SyncException("请输入密码")
 
+        if (currentOnly && (prefs.username.trim() != username.trim() || prefs.password != password)) {
+            throw CancellationException("自动更新期间账号已切换或退出")
+        }
         val result = try {
             withContext(Dispatchers.IO) {
                 client.clearSession()
-                client.login(username.trim(), password)
-                client.fetchTimetable()
+                try {
+                    client.login(username.trim(), password)
+                    client.fetchTimetable()
+                } finally { client.clearSession() }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: JwglException) {
             throw SyncException(e.message ?: "教务系统返回异常")
         } catch (e: UnknownHostException) {
@@ -67,9 +105,17 @@ class TimetableRepository(
             throw SyncException("教务系统没有返回课程，可能本学期还未排课")
         }
 
-        withContext(Dispatchers.IO) {
-            saveCourses(result, username.trim())
+        fun requireCurrent() {
+            if (currentOnly && (prefs.username.trim() != username.trim() || prefs.password != password)) {
+                throw CancellationException("自动更新期间账号已切换或退出")
+            }
+        }
+        requireCurrent()
+        withContext(Dispatchers.IO) { saveCourses(result, username.trim()) }
+        withContext(Dispatchers.Main.immediate) {
+            requireCurrent()
             rememberAccount(username.trim(), password, result)
+            updates.tryEmit(username.trim())
         }
         return result
     }
@@ -92,8 +138,7 @@ class TimetableRepository(
                 colorKey = "${raw.name}|${raw.teacher}"
             )
         }
-        dao.clearByOwner(ownerId)
-        dao.insertAll(entities)
+        dao.replaceByOwner(ownerId, entities)
     }
 
     /** 记住账号、学生信息、学期名，并在首次同步时估算开学日期 */
@@ -103,7 +148,7 @@ class TimetableRepository(
         if (result.studentName.isNotBlank()) prefs.studentName = result.studentName
         if (result.className.isNotBlank()) prefs.className = result.className
         if (result.semesterName.isNotBlank()) prefs.semesterName = result.semesterName
-        prefs.lastSync = System.currentTimeMillis()
+        prefs.recordSync(username, System.currentTimeMillis())
 
         // 多账号：同步成功即写入账号列表，最近登录的排前面
         prefs.saveAccount(

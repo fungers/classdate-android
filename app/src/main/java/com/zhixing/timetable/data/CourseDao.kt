@@ -3,6 +3,7 @@ package com.zhixing.timetable.data
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
+import androidx.room.Transaction
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
@@ -23,6 +24,13 @@ interface CourseDao {
     /** 批量写入（覆盖同主键数据） */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<CourseEntity>)
+
+    /** 事务替换，失败或取消时保留旧缓存，不暴露中间空表。 */
+    @Transaction
+    suspend fun replaceByOwner(ownerId: String, items: List<CourseEntity>) {
+        clearByOwner(ownerId)
+        insertAll(items)
+    }
 
     /** 清空某个账号的课程缓存 */
     @Query("DELETE FROM courses WHERE ownerId = :ownerId")
