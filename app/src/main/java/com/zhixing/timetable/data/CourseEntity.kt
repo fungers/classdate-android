@@ -1,5 +1,6 @@
 package com.zhixing.timetable.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -34,5 +35,8 @@ data class CourseEntity(
     /** 用于取配色的键（课程名+教师） */
     val colorKey: String,
     /** true = 用户手动添加的课。同步教务时只覆盖 isLocal=false 的部分，手动课一直留着 */
-    val isLocal: Boolean = false
+    val isLocal: Boolean = false,
+    /** 手动课程可独立指定时间；空字符串表示跟随学校节次作息。 */
+    @ColumnInfo(defaultValue = "''") val customStartTime: String = "",
+    @ColumnInfo(defaultValue = "''") val customEndTime: String = ""
 )

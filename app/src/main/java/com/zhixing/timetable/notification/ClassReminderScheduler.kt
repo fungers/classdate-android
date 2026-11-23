@@ -102,13 +102,14 @@ object ClassReminderScheduler {
             }
             // 按节次排一下，方便找到「这一节的下一节」
             val sortedCourses = ReminderTiming.sectionCourses(dayCourses, sectionTimes.size)
+                .sortedBy { ReminderTiming.courseWindow(date, it, sectionTimes)?.first ?: Long.MAX_VALUE }
             for ((courseIndex, course) in sortedCourses.withIndex()) {
                 val (startMillis, endMillis) = ReminderTiming.courseWindow(
-                    date, course.startSection, course.endSection, sectionTimes
+                    date, course, sectionTimes
                 ) ?: continue
                 val previous = sortedCourses.getOrNull(courseIndex - 1)
                 val previousEnd = previous?.let {
-                    ReminderTiming.courseWindow(date, it.startSection, it.endSection, sectionTimes)?.second
+                    ReminderTiming.courseWindow(date, it, sectionTimes)?.second
                 }
                 val breakStart = ReminderTiming.breakStart(previousEnd, startMillis)
 
@@ -118,13 +119,13 @@ object ClassReminderScheduler {
                     val triggerAt = startMillis - offsetMinutes * 60_000L
                     if (triggerAt <= now) return@forEachIndexed
 
-                    val requestCode = requestCode(date, course.startSection, slot)
+                    val requestCode = courseRequestCode(date, course, slot)
                     if (!codes.add(requestCode)) return@forEachIndexed
 
                     val intent = Intent(context, ClassReminderReceiver::class.java).apply {
                         action = ACTION_CLASS_REMINDER
                         putExtra(EXTRA_OWNER, prefs.username.trim())
-                        putExtra(EXTRA_ID, notifyId(date, course.startSection))
+                        putExtra(EXTRA_ID, courseNotifyId(date, course))
                         putExtra(EXTRA_COURSE, course.name)
                         putExtra(EXTRA_ROOM, course.room)
                         putExtra(EXTRA_START_MILLIS, startMillis)
@@ -147,20 +148,20 @@ object ClassReminderScheduler {
                 val next = sortedCourses.getOrNull(courseIndex + 1)
                 if (next != null) {
                     val nextWindow = ReminderTiming.courseWindow(
-                        date, next.startSection, next.endSection, sectionTimes
+                        date, next, sectionTimes
                     )
                     if (nextWindow != null) {
                         val (nextStartMillis, nextEndMillis) = nextWindow
                         val gap = nextStartMillis - endMillis
                         if (gap in 0..ReminderSession.PRE_MS) {
                             val triggerAt = endMillis + 100L
-                            val requestCode = requestCode(date, next.startSection, HANDOVER_SLOT)
+                            val requestCode = courseRequestCode(date, next, HANDOVER_SLOT)
                             if (triggerAt > now && codes.add(requestCode)) {
                                 val intent =
                                     Intent(context, ClassReminderReceiver::class.java).apply {
                                         action = ACTION_CLASS_REMINDER
                                         putExtra(EXTRA_OWNER, prefs.username.trim())
-                                        putExtra(EXTRA_ID, notifyId(date, next.startSection))
+                                        putExtra(EXTRA_ID, courseNotifyId(date, next))
                                         putExtra(EXTRA_COURSE, next.name)
                                         putExtra(EXTRA_ROOM, next.room)
                                         putExtra(EXTRA_START_MILLIS, nextStartMillis)
@@ -312,16 +313,16 @@ object ClassReminderScheduler {
             val week = WeekUtils.weekOf(startDate, date)
             val dayCourses = ReminderTiming.sectionCourses(courses.filter {
                 it.dayOfWeek == date.dayOfWeek.value && WeekUtils.csvToWeeks(it.weeks).contains(week)
-            }, sectionTimes.size)
+            }, sectionTimes.size).sortedBy { ReminderTiming.courseWindow(date, it, sectionTimes)?.first ?: Long.MAX_VALUE }
             for ((index, course) in dayCourses.withIndex()) {
                 val (startMillis, endMillis) = ReminderTiming.courseWindow(
-                    date, course.startSection, course.endSection, sectionTimes
+                    date, course, sectionTimes
                 ) ?: continue
                 val previousEnd = dayCourses.getOrNull(index - 1)?.let {
-                    ReminderTiming.courseWindow(date, it.startSection, it.endSection, sectionTimes)?.second
+                    ReminderTiming.courseWindow(date, it, sectionTimes)?.second
                 }
                 candidates += ReminderSession(
-                    id = notifyId(date, course.startSection),
+                    id = courseNotifyId(date, course),
                     courseName = course.name,
                     room = course.room,
                     startMillis = startMillis,
@@ -339,6 +340,14 @@ object ClassReminderScheduler {
      * 通知 id：日期（epochDay）×100 + 节次。
      * 同一节课的四个闹钟都往这一个 id 上更新，用户只会看到一条通知。
      */
+    private fun courseNotifyId(date: LocalDate, course: CourseEntity): Int =
+        if (course.customStartTime.isBlank()) notifyId(date, course.startSection)
+        else (("$date|${course.id}").hashCode() and 0x3fffffff) or 0x40000000
+
+    private fun courseRequestCode(date: LocalDate, course: CourseEntity, slot: Int): Int =
+        if (course.customStartTime.isBlank()) requestCode(date, course.startSection, slot)
+        else (("$date|${course.id}|$slot").hashCode() and 0x3fffffff) or 0x40000000
+
     private fun notifyId(date: LocalDate, section: Int): Int =
         date.toEpochDay().toInt() * 100 + section
 

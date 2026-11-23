@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,6 +35,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
+import com.zhixing.timetable.util.CourseTimeRules
+import java.util.Locale
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +61,7 @@ import com.zhixing.timetable.vm.NewCourseInput
 
 /**
  * 点课表空白格弹出的「添加课程」。
- * 星期和开始节次由点的那一格带进来，结束节次默认往后连一节，周次默认整学期。
+ * 星期和开始节次由点的那一格带进来，周次默认当前查看周，可独立修改上课时间。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,28 +76,47 @@ fun AddCourseSheet(
     val colors = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     LaunchedEffect(Unit) { sheetState.expand() }
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    fun closeSheet() {
+        keyboard?.hide()
+        focus.clearFocus()
+        scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
+    }
 
-    var name by remember { mutableStateOf("") }
-    var room by remember { mutableStateOf("") }
-    var teacher by remember { mutableStateOf("") }
-    var startSection by remember { mutableStateOf(section) }
-    var endSection by remember {
+    var name by rememberSaveable { mutableStateOf("") }
+    var room by rememberSaveable { mutableStateOf("") }
+    var teacher by rememberSaveable { mutableStateOf("") }
+    var startSection by rememberSaveable { mutableStateOf(section) }
+    var endSection by rememberSaveable {
         mutableStateOf((section + 1).coerceAtMost(WeekUtils.TOTAL_SECTIONS))
     }
-    var weeksRaw by remember { mutableStateOf("1-19周") }
+    var weeksRaw by rememberSaveable { mutableStateOf(CourseTimeRules.defaultWeeks(currentWeek)) }
+    var selectedDay by rememberSaveable { mutableStateOf(dayOfWeek) }
+    var customStart by rememberSaveable { mutableStateOf("") }
+    var customEnd by rememberSaveable { mutableStateOf("") }
+    var editingEnd by remember { mutableStateOf<Boolean?>(null) }
+    val startTime = customStart.ifBlank { sectionTimes.getOrNull(startSection - 1)?.start.orEmpty() }
+    val endTime = customEnd.ifBlank { sectionTimes.getOrNull(endSection - 1)?.end.orEmpty() }
+    val timeValid = CourseTimeRules.validCustomRange(startTime, endTime)
+    val weeksValid = WeekUtils.parseWeeks(weeksRaw).isNotEmpty()
+    val customTime = customStart.isNotBlank() || customEnd.isNotBlank()
 
     val dayLabel = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-        .getOrElse(dayOfWeek - 1) { "周?" }
+        .getOrElse(selectedDay - 1) { "周?" }
 
     ModalBottomSheet(
         modifier = Modifier.edgeBounce(clip = false),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         containerColor = colors.surface,
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         dragHandle = null,
         scrimColor = Color.Black.copy(alpha = 0.45f)
     ) {
+        KeyboardFirstBackHandler { closeSheet() }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -129,7 +163,7 @@ fun AddCourseSheet(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "$dayLabel · 点了第 $section 节这一格，手动加的课同步教务时不会被清掉",
+                    text = "$dayLabel · 第 $currentWeek 周",
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
                     color = colors.onSurfaceVariant
@@ -167,6 +201,8 @@ fun AddCourseSheet(
                 )
 
                 Spacer(Modifier.height(16.dp))
+                DayPicker(selectedDay) { selectedDay = it }
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionPicker(
                         label = "开始节",
@@ -186,15 +222,27 @@ fun AddCourseSheet(
                         if (startSection > picked) startSection = picked
                     }
                 }
-                val startTime = sectionTimes.getOrNull(startSection - 1)?.start.orEmpty()
-                val endTime = sectionTimes.getOrNull(endSection - 1)?.end.orEmpty()
-                if (startTime.isNotBlank() && endTime.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "$startTime - $endTime",
-                        fontSize = 11.sp,
-                        color = colors.onSurfaceVariant
-                    )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = {
+                        keyboard?.hide(); focus.clearFocus(); editingEnd = false
+                    }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                        Text("开始 $startTime", fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    OutlinedButton(onClick = {
+                        keyboard?.hide(); focus.clearFocus(); editingEnd = true
+                    }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                        Text("结束 $endTime", fontSize = 13.sp)
+                    }
+                }
+                if (!timeValid) {
+                    Text("结束时间应晚于开始时间", color = colors.error, fontSize = 12.sp)
+                }
+                if (customTime) {
+                    TextButton(onClick = { customStart = ""; customEnd = "" }) {
+                        Text("恢复节次时间")
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))
@@ -203,12 +251,13 @@ fun AddCourseSheet(
                     onValueChange = { weeksRaw = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("周次") },
+                    isError = !weeksValid,
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "写法跟教务一样：1-16周 / 1-15周(单) / 1,3,5周；只加本周就填 ${currentWeek}周",
+                    text = "支持 1-16周、1-15周(单)、1,3,5周",
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
                     color = colors.onSurfaceVariant
@@ -222,13 +271,16 @@ fun AddCourseSheet(
                                 name = name,
                                 room = room,
                                 teacher = teacher,
-                                dayOfWeek = dayOfWeek,
+                                dayOfWeek = selectedDay,
                                 startSection = startSection,
                                 endSection = endSection,
-                                weeksRaw = weeksRaw
+                                weeksRaw = weeksRaw,
+                                customStartTime = if (customTime) startTime else "",
+                                customEndTime = if (customTime) endTime else ""
                             )
                         )
                     },
+                    enabled = name.isNotBlank() && weeksValid && timeValid,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
@@ -238,7 +290,7 @@ fun AddCourseSheet(
                 }
                 Spacer(Modifier.height(6.dp))
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = { closeSheet() },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("取消", color = colors.onSurfaceVariant)
@@ -246,6 +298,39 @@ fun AddCourseSheet(
             }
         }
     }
+    editingEnd?.let { end ->
+        key(end) {
+            val value = if (end) endTime else startTime
+            val parts = value.split(":")
+            val picker = rememberTimePickerState(
+                initialHour = parts.getOrNull(0)?.toIntOrNull() ?: 8,
+                initialMinute = parts.getOrNull(1)?.toIntOrNull() ?: 0,
+                is24Hour = true
+            )
+            AlertDialog(
+                onDismissRequest = { editingEnd = null },
+                title = { Text(if (end) "结束时间" else "开始时间") },
+                text = {
+                    BoxWithConstraints {
+                        if (maxWidth < 256.dp) TimeInput(state = picker) else TimePicker(state = picker)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val picked = String.format(Locale.ROOT, "%02d:%02d", picker.hour, picker.minute)
+                        // 自定义整段同时保存两端，后续改全局作息不会改变这门课。
+                        if (end) { customStart = startTime; customEnd = picked }
+                        else { customEnd = endTime; customStart = picked }
+                        editingEnd = null
+                    }) { Text("确定") }
+                },
+                dismissButton = { TextButton(onClick = { editingEnd = null }) { Text("取消") } },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+    }
+
 }
 
 /** 节次下拉选择：1 到 11 节 */
@@ -256,7 +341,7 @@ private fun SectionPicker(
     modifier: Modifier = Modifier,
     onChange: (Int) -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
         OutlinedButton(
             onClick = { expanded = true },
@@ -274,6 +359,22 @@ private fun SectionPicker(
                         expanded = false
                     }
                 )
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun DayPicker(value: Int, onChange: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val labels = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)) { Text(labels[value - 1]) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            labels.forEachIndexed { index, label ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { onChange(index + 1); expanded = false })
             }
         }
     }

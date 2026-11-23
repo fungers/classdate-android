@@ -47,7 +47,9 @@ data class CourseItem(
     val weeksRaw: String,
     val weeks: List<Int>,
     /** true = 手动添加的课，详情里可以删 */
-    val isLocal: Boolean = false
+    val isLocal: Boolean = false,
+    val customStartTime: String = "",
+    val customEndTime: String = ""
 )
 
 /** 点空白格添加课程时提交的内容 */
@@ -58,7 +60,9 @@ data class NewCourseInput(
     val dayOfWeek: Int,
     val startSection: Int,
     val endSection: Int,
-    val weeksRaw: String
+    val weeksRaw: String,
+    val customStartTime: String = "",
+    val customEndTime: String = ""
 )
 
 /** 课表页面的整体状态 */
@@ -614,6 +618,10 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 return
             }
         }
+        if (!com.zhixing.timetable.util.CourseTimeRules.validCustomRange(input.customStartTime, input.customEndTime)) {
+            _state.update { it.copy(message = "请检查上课时间，结束时间应晚于开始时间") }
+            return
+        }
         val weeks = WeekUtils.parseWeeks(input.weeksRaw)
         if (weeks.isEmpty()) {
             _state.update { it.copy(message = "周次没看懂，写成 1-16周 这样，单周就写 1-15周(单)") }
@@ -623,7 +631,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         // 同一时段已经有课的话，格子里只显示一门，提前跟用户说清楚
         val clash = latestCourses.any {
             it.dayOfWeek == input.dayOfWeek &&
-                it.startSection <= input.endSection && input.startSection <= it.endSection
+                it.startSection <= input.endSection && input.startSection <= it.endSection &&
+                WeekUtils.csvToWeeks(it.weeks).any { week -> week in weeks }
         }
         viewModelScope.launch {
             repo.addLocalCourse(
@@ -639,7 +648,9 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                     weeksRaw = weeksRaw,
                     weeks = WeekUtils.weeksToCsv(weeks),
                     colorKey = "$name|${input.teacher.trim()}",
-                    isLocal = true
+                    isLocal = true,
+                    customStartTime = input.customStartTime,
+                    customEndTime = input.customEndTime
                 )
             )
             _state.update {
@@ -678,7 +689,9 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         endSection = endSection,
         weeksRaw = weeksRaw,
         weeks = WeekUtils.csvToWeeks(weeks),
-        isLocal = isLocal
+        isLocal = isLocal,
+        customStartTime = customStartTime,
+        customEndTime = customEndTime
     )
 
     private fun millisToDate(millis: Long): LocalDate? {

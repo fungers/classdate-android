@@ -17,6 +17,7 @@ object ReminderTiming {
         courses.flatMap { course ->
             if (course.startSection < 1 || course.endSection < course.startSection ||
                 course.endSection > sectionCount) emptyList()
+            else if (course.customStartTime.isNotBlank() && course.customEndTime.isNotBlank()) listOf(course)
             else (course.startSection..course.endSection).map { section ->
                 course.copy(startSection = section, endSection = section)
             }
@@ -41,6 +42,17 @@ object ReminderTiming {
         val endDate = if (end <= start) date.plusDays(1) else date
         return date.atTime(start).atZone(zone).toInstant().toEpochMilli() to
             endDate.atTime(end).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    /** 自定义课程按整段时间提醒，普通课程仍按学校节次拆分。 */
+    fun courseWindow(date: LocalDate, course: CourseEntity, times: List<SectionTime>,
+        zone: ZoneId = ZoneId.systemDefault()): Pair<Long, Long>? {
+        val custom = com.zhixing.timetable.util.CourseTimeRules.customRange(course.customStartTime, course.customEndTime)
+        if (custom != null) {
+            return date.atTime(custom.first).atZone(zone).toInstant().toEpochMilli() to
+                date.atTime(custom.second).atZone(zone).toInstant().toEpochMilli()
+        }
+        return courseWindow(date, course.startSection, course.endSection, times, zone)
     }
 
     /** 向上取整分钟数变小的边界，稍后 100ms 刷新，避免边界前仍读到旧数字。 */

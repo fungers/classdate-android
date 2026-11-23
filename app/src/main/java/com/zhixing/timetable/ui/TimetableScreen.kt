@@ -1118,8 +1118,8 @@ private fun CourseDetailSheet(
     } else {
         "第 ${weeks.first()} - ${weeks.last()} 周"
     }
-    val startTime = sectionTimes.getOrNull(course.startSection - 1)?.start.orEmpty()
-    val endTime = sectionTimes.getOrNull(course.endSection - 1)?.end.orEmpty()
+    val startTime = course.customStartTime.ifBlank { sectionTimes.getOrNull(course.startSection - 1)?.start.orEmpty() }
+    val endTime = course.customEndTime.ifBlank { sectionTimes.getOrNull(course.endSection - 1)?.end.orEmpty() }
     val sectionLabel = if (startTime.isNotBlank() && endTime.isNotBlank()) {
         "第 ${course.startSection} - ${course.endSection} 节    $startTime - $endTime"
     } else {

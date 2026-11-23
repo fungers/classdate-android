@@ -67,9 +67,11 @@ object WidgetSupport {
                 WeekUtils.csvToWeeks(it.weeks).contains(week)
         }
         val remaining = todayCourses
-            .sortedBy { it.startSection }
+            .sortedBy { course -> parseTime(course.customStartTime.ifBlank {
+                sectionTimes.getOrNull(course.startSection - 1)?.start.orEmpty()
+            }) ?: LocalTime.MAX }
             .filter { course ->
-                val end = sectionTimes.getOrNull(course.endSection - 1)?.end
+                val end = course.customEndTime.ifBlank { sectionTimes.getOrNull(course.endSection - 1)?.end.orEmpty() }
                 val endTime = end?.let { parseTime(it) }
                 endTime != null && endTime.isAfter(LocalTime.now())
             }
@@ -94,8 +96,8 @@ object WidgetSupport {
     }
 
     fun timeRange(course: CourseEntity, sectionTimes: List<SectionTime>): String {
-        val start = sectionTimes.getOrNull(course.startSection - 1)?.start ?: ""
-        val end = sectionTimes.getOrNull(course.endSection - 1)?.end ?: ""
+        val start = course.customStartTime.ifBlank { sectionTimes.getOrNull(course.startSection - 1)?.start.orEmpty() }
+        val end = course.customEndTime.ifBlank { sectionTimes.getOrNull(course.endSection - 1)?.end.orEmpty() }
         return if (start.isNotEmpty() && end.isNotEmpty()) "$start - $end" else "第${course.startSection}节"
     }
 
