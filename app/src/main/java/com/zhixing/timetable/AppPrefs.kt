@@ -90,6 +90,11 @@ class AppPrefs(context: Context) {
         get() = sp.getString(KEY_LAST_VERSION, "") ?: ""
         set(value) = sp.edit().putString(KEY_LAST_VERSION, value).apply()
 
+    /** 记住用户最近主动选择的手动添加类型，编辑已有记录仍以记录类型为准。 */
+    var lastManualEntryIsEvent: Boolean
+        get() = sp.getBoolean("last_manual_entry_is_event", false)
+        set(value) = sp.edit().putBoolean("last_manual_entry_is_event", value).apply()
+
     /* ------------------------------------------------------ 课表外观与显示 */
 
     /** 是否显示周六的课 */
