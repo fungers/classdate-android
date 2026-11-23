@@ -32,5 +32,7 @@ data class CourseEntity(
     /** 解析后的周次集合，用逗号分隔，例如「1,2,3,4,5,7」 */
     val weeks: String,
     /** 用于取配色的键（课程名+教师） */
-    val colorKey: String
+    val colorKey: String,
+    /** true = 用户手动添加的课。同步教务时只覆盖 isLocal=false 的部分，手动课一直留着 */
+    val isLocal: Boolean = false
 )

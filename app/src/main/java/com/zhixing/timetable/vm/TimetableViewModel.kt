@@ -45,7 +45,20 @@ data class CourseItem(
     val startSection: Int,
     val endSection: Int,
     val weeksRaw: String,
-    val weeks: List<Int>
+    val weeks: List<Int>,
+    /** true = 手动添加的课，详情里可以删 */
+    val isLocal: Boolean = false
+)
+
+/** 点空白格添加课程时提交的内容 */
+data class NewCourseInput(
+    val name: String,
+    val room: String,
+    val teacher: String,
+    val dayOfWeek: Int,
+    val startSection: Int,
+    val endSection: Int,
+    val weeksRaw: String
 )
 
 /** 课表页面的整体状态 */
@@ -581,6 +594,71 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /** 点空白格手动加课。周次写法和教务一样，支持「1-16周」「1-8周(单)」「1,3,5周」 */
+    fun addCourse(input: NewCourseInput) {
+        val owner = prefs.username.trim()
+        val name = input.name.trim()
+        when {
+            owner.isBlank() -> {
+                _state.update { it.copy(message = "先登录教务账号，再添加课程") }
+                return
+            }
+            name.isBlank() -> {
+                _state.update { it.copy(message = "课程名得填一下") }
+                return
+            }
+            input.dayOfWeek !in 1..7 ||
+                input.startSection !in 1..WeekUtils.TOTAL_SECTIONS ||
+                input.endSection !in input.startSection..WeekUtils.TOTAL_SECTIONS -> {
+                _state.update { it.copy(message = "节次不对，检查一下开始和结束节") }
+                return
+            }
+        }
+        val weeks = WeekUtils.parseWeeks(input.weeksRaw)
+        if (weeks.isEmpty()) {
+            _state.update { it.copy(message = "周次没看懂，写成 1-16周 这样，单周就写 1-15周(单)") }
+            return
+        }
+        val weeksRaw = input.weeksRaw.trim().ifBlank { WeekUtils.weeksToCsv(weeks) + "周" }
+        // 同一时段已经有课的话，格子里只显示一门，提前跟用户说清楚
+        val clash = latestCourses.any {
+            it.dayOfWeek == input.dayOfWeek &&
+                it.startSection <= input.endSection && input.startSection <= it.endSection
+        }
+        viewModelScope.launch {
+            repo.addLocalCourse(
+                CourseEntity(
+                    ownerId = owner,
+                    name = name,
+                    teacher = input.teacher.trim(),
+                    room = input.room.trim(),
+                    campus = "",
+                    dayOfWeek = input.dayOfWeek,
+                    startSection = input.startSection,
+                    endSection = input.endSection,
+                    weeksRaw = weeksRaw,
+                    weeks = WeekUtils.weeksToCsv(weeks),
+                    colorKey = "$name|${input.teacher.trim()}",
+                    isLocal = true
+                )
+            )
+            _state.update {
+                it.copy(
+                    message = "已添加：$name" + if (clash) "（这个时段已有别的课，格子里只显示一门）" else ""
+                )
+            }
+        }
+    }
+
+    /** 删掉手动加的课（详情弹层里点删除） */
+    fun deleteCourse(courseId: Long) {
+        val owner = prefs.username.trim()
+        viewModelScope.launch {
+            repo.deleteLocalCourse(courseId, owner)
+            _state.update { it.copy(message = "手动添加的课已删除") }
+        }
+    }
+
     fun consumeMessage() {
         _state.update { it.copy(message = null) }
     }
@@ -599,7 +677,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         startSection = startSection,
         endSection = endSection,
         weeksRaw = weeksRaw,
-        weeks = WeekUtils.csvToWeeks(weeks)
+        weeks = WeekUtils.csvToWeeks(weeks),
+        isLocal = isLocal
     )
 
     private fun millisToDate(millis: Long): LocalDate? {

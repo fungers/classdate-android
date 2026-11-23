@@ -106,6 +106,7 @@ import com.zhixing.timetable.network.UpdateInfo
 import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.WeekUtils
 import com.zhixing.timetable.vm.CourseItem
+import com.zhixing.timetable.vm.NewCourseInput
 import com.zhixing.timetable.vm.TimetableUiState
 import java.time.Instant
 import java.time.LocalDate
@@ -141,7 +142,9 @@ fun TimetableScreen(
     onSetSectionTimes: (List<SectionTime>) -> Unit,
     onFontScaleChange: (Float) -> Unit,
     onReminderChange: (Boolean) -> Unit,
-    onTestNotification: () -> Unit
+    onTestNotification: () -> Unit,
+    onAddCourse: (NewCourseInput) -> Unit,
+    onDeleteCourse: (Long) -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -149,6 +152,8 @@ fun TimetableScreen(
     var detailCourse by remember { mutableStateOf<CourseItem?>(null) }
     // 每点一次就换一次 key，弹层一定是全新打开的，不会因为同一门课状态没变而不显示
     var detailToken by remember { mutableStateOf(0) }
+    // 点了哪个空白格（星期 to 节次），非空就弹「添加课程」
+    var addSlot by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showGrades by remember { mutableStateOf(false) }
     // 0 = 课表页，1 = 设置页全屏。系统侧滑返回时这个值直接跟着手指走，
@@ -252,6 +257,7 @@ fun TimetableScreen(
                                     detailCourse = it
                                     detailToken++
                                 },
+                                onEmptyClick = { day, section -> addSlot = day to section },
                                 onSelectWeek = onSelectWeek
                             )
                         }
@@ -320,7 +326,29 @@ fun TimetableScreen(
             CourseDetailSheet(
                 course = course,
                 sectionTimes = state.sectionTimes,
-                onDismiss = { detailCourse = null }
+                onDismiss = { detailCourse = null },
+                onDelete = if (course.isLocal) {
+                    {
+                        onDeleteCourse(course.id)
+                        detailCourse = null
+                    }
+                } else null
+            )
+        }
+    }
+
+    addSlot?.let { (day, section) ->
+        key(day to section) {
+            AddCourseSheet(
+                dayOfWeek = day,
+                section = section,
+                currentWeek = state.selectedWeek,
+                sectionTimes = state.sectionTimes,
+                onDismiss = { addSlot = null },
+                onSubmit = { input ->
+                    onAddCourse(input)
+                    addSlot = null
+                }
             )
         }
     }
@@ -676,6 +704,7 @@ private fun DayHeader(state: TimetableUiState, week: Int) {
 private fun WeekPager(
     state: TimetableUiState,
     onCourseClick: (CourseItem) -> Unit,
+    onEmptyClick: (Int, Int) -> Unit,
     onSelectWeek: (Int) -> Unit
 ) {
     val pageCount = state.maxWeek.coerceAtLeast(1)
@@ -711,7 +740,8 @@ private fun WeekPager(
             TimetableGrid(
                 state = state,
                 week = week,
-                onCourseClick = onCourseClick
+                onCourseClick = onCourseClick,
+                onEmptyClick = onEmptyClick
             )
         }
     }
@@ -721,7 +751,8 @@ private fun WeekPager(
 private fun TimetableGrid(
     state: TimetableUiState,
     week: Int,
-    onCourseClick: (CourseItem) -> Unit
+    onCourseClick: (CourseItem) -> Unit,
+    onEmptyClick: (Int, Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = LocalIsDarkTheme.current
@@ -821,6 +852,19 @@ private fun TimetableGrid(
                             dayCourses
                         } else {
                             dayCourses.filter { it.weeks.contains(week) }
+                        }
+
+                        // 每一格都能点：这一层垫在课程卡下面，只有没课的地方点才生效，
+                        // 有课的地方被卡片自己的 clickable 接住，不会误触。
+                        Column(Modifier.fillMaxSize()) {
+                            for (sectionIndex in 1..WeekUtils.TOTAL_SECTIONS) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(SECTION_HEIGHT)
+                                        .clickable { onEmptyClick(day, sectionIndex) }
+                                )
+                            }
                         }
 
                         // 同一时段挤了几门课也只画一门：一格塞两门会挤成竖排。
@@ -1043,12 +1087,15 @@ private fun EmptyTimetable(state: TimetableUiState, onRefresh: () -> Unit) {
 private fun CourseDetailSheet(
     course: CourseItem,
     sectionTimes: List<SectionTime>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onDelete: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     var copiedText by remember { mutableStateOf<String?>(null) }
+    // 删除要点两次，防止手滑把手动加的课删掉
+    var confirmDelete by remember { mutableStateOf(false) }
     LaunchedEffect(copiedText) {
         if (copiedText != null) {
             kotlinx.coroutines.delay(1600)
@@ -1171,6 +1218,26 @@ private fun CourseDetailSheet(
                 }
 
                 Spacer(Modifier.height(24.dp))
+
+                if (onDelete != null) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                if (confirmDelete) onDelete() else confirmDelete = true
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (confirmDelete) "再点一次确认删除" else "删除这门手动添加的课",
+                            fontSize = 13.sp,
+                            color = colors.error.copy(alpha = if (confirmDelete) 1f else 0.8f)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
 
                 Box(
                     Modifier

@@ -169,6 +169,16 @@ class TimetableRepository(
         }
     }
 
+    /** 手动添加一门课：只写本地，不进教务；同步时不会被覆盖 */
+    suspend fun addLocalCourse(entity: CourseEntity): Long = withContext(Dispatchers.IO) {
+        dao.insert(entity)
+    }
+
+    /** 删除手动添加的课（教务同步来的课不允许在这里删） */
+    suspend fun deleteLocalCourse(id: Long, ownerId: String) = withContext(Dispatchers.IO) {
+        dao.deleteLocal(id, ownerId)
+    }
+
     /** 某个账号是否有本地缓存 */
     suspend fun hasCache(ownerId: String): Boolean = withContext(Dispatchers.IO) {
         dao.countByOwner(ownerId) > 0

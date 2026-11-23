@@ -25,12 +25,24 @@ interface CourseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<CourseEntity>)
 
-    /** 事务替换，失败或取消时保留旧缓存，不暴露中间空表。 */
+    /** 事务替换教务课程：只清掉教务那部分，手动添加的课保留，失败时旧缓存不动。 */
     @Transaction
     suspend fun replaceByOwner(ownerId: String, items: List<CourseEntity>) {
-        clearByOwner(ownerId)
+        clearRemoteByOwner(ownerId)
         insertAll(items)
     }
+
+    /** 只清教务同步来的课程 */
+    @Query("DELETE FROM courses WHERE ownerId = :ownerId AND isLocal = 0")
+    suspend fun clearRemoteByOwner(ownerId: String)
+
+    /** 添加一门手动课程，返回新 id */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: CourseEntity): Long
+
+    /** 删除一门手动课程（带 ownerId 防止误删别的账号的课） */
+    @Query("DELETE FROM courses WHERE id = :id AND ownerId = :ownerId AND isLocal = 1")
+    suspend fun deleteLocal(id: Long, ownerId: String)
 
     /** 清空某个账号的课程缓存 */
     @Query("DELETE FROM courses WHERE ownerId = :ownerId")

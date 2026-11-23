@@ -102,7 +102,9 @@ class MainActivity : ComponentActivity() {
                             onSetSectionTimes = viewModel::setSectionTimes,
                             onFontScaleChange = viewModel::setFontScale,
                             onReminderChange = viewModel::setReminderEnabled,
-                            onTestNotification = viewModel::sendTestNotification
+                            onTestNotification = viewModel::sendTestNotification,
+                            onAddCourse = viewModel::addCourse,
+                            onDeleteCourse = viewModel::deleteCourse
                         )
                     },
                     login = {
