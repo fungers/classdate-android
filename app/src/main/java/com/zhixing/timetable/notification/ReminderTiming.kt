@@ -17,7 +17,7 @@ object ReminderTiming {
         courses.flatMap { course ->
             if (course.startSection < 1 || course.endSection < course.startSection ||
                 course.endSection > sectionCount) emptyList()
-            else if (course.customStartTime.isNotBlank() && course.customEndTime.isNotBlank()) listOf(course)
+            else if (course.isEvent || course.customStartTime.isNotBlank() && course.customEndTime.isNotBlank()) listOf(course)
             else (course.startSection..course.endSection).map { section ->
                 course.copy(startSection = section, endSection = section)
             }

@@ -1000,7 +1000,7 @@ private fun CourseCard(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = shortRoom(course.room),
+                text = if (course.isEvent) course.room.ifBlank { "日程待办" } else shortRoom(course.room),
                 fontSize = 8.sp,
                 lineHeight = 9.5.sp,
                 color = colors.onSurfaceVariant.copy(alpha = if (ghost) 0.66f else 1f),
@@ -1120,13 +1120,15 @@ private fun CourseDetailSheet(
     }
     val startTime = course.customStartTime.ifBlank { sectionTimes.getOrNull(course.startSection - 1)?.start.orEmpty() }
     val endTime = course.customEndTime.ifBlank { sectionTimes.getOrNull(course.endSection - 1)?.end.orEmpty() }
-    val sectionLabel = if (startTime.isNotBlank() && endTime.isNotBlank()) {
+    val sectionLabel = if (course.isEvent) {
+        "日程待办    $startTime - $endTime"
+    } else if (startTime.isNotBlank() && endTime.isNotBlank()) {
         "第 ${course.startSection} - ${course.endSection} 节    $startTime - $endTime"
     } else {
         "第 ${course.startSection} - ${course.endSection} 节"
     }
     val roomLabel = buildString {
-        append(shortRoom(course.room))
+        append(if (course.isEvent) course.room.ifBlank { "未设置地点" } else shortRoom(course.room))
         if (course.campus.isNotBlank()) {
             append(" · ")
             append(course.campus)
@@ -1231,7 +1233,7 @@ private fun CourseDetailSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (confirmDelete) "再点一次确认删除" else "删除这门手动添加的课",
+                            text = if (confirmDelete) "再点一次确认删除" else if (course.isEvent) "删除这条日程待办" else "删除这门手动添加的课",
                             fontSize = 13.sp,
                             color = colors.error.copy(alpha = if (confirmDelete) 1f else 0.8f)
                         )

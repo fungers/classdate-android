@@ -37,6 +37,7 @@ object ClassReminderScheduler {
     const val EXTRA_START_MILLIS = "extra_start_millis"
     const val EXTRA_END_MILLIS = "extra_end_millis"
     const val EXTRA_BREAK_START = "extra_break_start"
+    const val EXTRA_IS_EVENT = "extra_is_event"
 
     /** 课后自动切下一节时用的静默标记：不打铃、不弹横幅，只是把内容换掉 */
     const val EXTRA_SILENT = "extra_silent"
@@ -64,7 +65,7 @@ object ClassReminderScheduler {
     private const val HANDOVER_SLOT = 5
 
     @Synchronized
-    fun reschedule(context: Context, prefs: AppPrefs, courses: List<CourseEntity>) {
+    fun reschedule(context: Context, prefs: AppPrefs, courses: List<CourseEntity>, alertId: Int? = null) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         cancelPending(context, am, prefs)
 
@@ -107,11 +108,11 @@ object ClassReminderScheduler {
                 val (startMillis, endMillis) = ReminderTiming.courseWindow(
                     date, course, sectionTimes
                 ) ?: continue
-                val previous = sortedCourses.getOrNull(courseIndex - 1)
+                val previous = sortedCourses.take(courseIndex).lastOrNull { !it.isEvent }
                 val previousEnd = previous?.let {
                     ReminderTiming.courseWindow(date, it, sectionTimes)?.second
                 }
-                val breakStart = ReminderTiming.breakStart(previousEnd, startMillis)
+                val breakStart = if (course.isEvent) 0L else ReminderTiming.breakStart(previousEnd, startMillis)
 
                 // 每节课排四个时刻：20 分钟弹胶囊，5 / 1 分钟刷新胶囊上的教室和进度，0 切成「正在上课」。
                 // 万一前面那次被系统延后错过了，后面几次照样能把通知补上。
@@ -127,6 +128,7 @@ object ClassReminderScheduler {
                         putExtra(EXTRA_OWNER, prefs.username.trim())
                         putExtra(EXTRA_ID, courseNotifyId(date, course))
                         putExtra(EXTRA_COURSE, course.name)
+                        putExtra(EXTRA_IS_EVENT, course.isEvent)
                         putExtra(EXTRA_ROOM, course.room)
                         putExtra(EXTRA_START_MILLIS, startMillis)
                         putExtra(EXTRA_END_MILLIS, endMillis)
@@ -145,7 +147,7 @@ object ClassReminderScheduler {
 
                 // 课后衔接：下课那一刻把胶囊内容换成下一节，倒计时从「X分上课」接着走。
                 // 下一门已进入课前 20 分钟窗口才衔接，更长的课间等正常提醒。
-                val next = sortedCourses.getOrNull(courseIndex + 1)
+                val next = if (course.isEvent) null else sortedCourses.drop(courseIndex + 1).firstOrNull { !it.isEvent }
                 if (next != null) {
                     val nextWindow = ReminderTiming.courseWindow(
                         date, next, sectionTimes
@@ -163,6 +165,7 @@ object ClassReminderScheduler {
                                         putExtra(EXTRA_OWNER, prefs.username.trim())
                                         putExtra(EXTRA_ID, courseNotifyId(date, next))
                                         putExtra(EXTRA_COURSE, next.name)
+                                        putExtra(EXTRA_IS_EVENT, next.isEvent)
                                         putExtra(EXTRA_ROOM, next.room)
                                         putExtra(EXTRA_START_MILLIS, nextStartMillis)
                                         putExtra(EXTRA_END_MILLIS, nextEndMillis)
@@ -187,7 +190,7 @@ object ClassReminderScheduler {
         prefs.pendingAlarmCodes = codes.joinToString(",")
         scheduleDailyRefresh(context, am)
         // 顺便看一下「现在」是不是正在某节课的窗口里：是的话把常驻服务拉起来
-        syncLiveSession(context, prefs, courses)
+        syncLiveSession(context, prefs, courses, alertId)
         LiveSessionStore(context).load()?.let { recoveryTimes += it.endSafe + ReminderTiming.GRACE_MS }
         ReminderRecovery.schedule(context, ReminderRecoveryPolicy.nextAttempt(now, recoveryTimes))
     }
@@ -263,7 +266,7 @@ object ClassReminderScheduler {
      * 找出现在该展示的那节课，存成会话并拉起常驻服务。
      * 正在上的优先；没有正在上的，就看 20 分钟内会不会上课。
      */
-    fun syncLiveSession(context: Context, prefs: AppPrefs, courses: List<CourseEntity>) {
+    fun syncLiveSession(context: Context, prefs: AppPrefs, courses: List<CourseEntity>, alertId: Int? = null) {
         if (!prefs.reminderEnabled) return
         val now = System.currentTimeMillis()
         val session = liveSessionAt(now, prefs, courses)
@@ -276,7 +279,7 @@ object ClassReminderScheduler {
             stopLiveSession(context)
         }
         ClassReminder.showClassReminder(context, session.id, session.courseName, session.room,
-            session.startMillis, session.endMillis, silent = true, breakStartMillis = session.breakStartMillis)
+            session.startMillis, session.endMillis, silent = session.id != alertId, breakStartMillis = session.breakStartMillis, isEvent = session.isEvent)
     }
 
     /** 不依赖前台服务启动成功，先把下一次刷新和补救续上。 */
@@ -318,7 +321,7 @@ object ClassReminderScheduler {
                 val (startMillis, endMillis) = ReminderTiming.courseWindow(
                     date, course, sectionTimes
                 ) ?: continue
-                val previousEnd = dayCourses.getOrNull(index - 1)?.let {
+                val previousEnd = dayCourses.take(index).lastOrNull { !it.isEvent }?.let {
                     ReminderTiming.courseWindow(date, it, sectionTimes)?.second
                 }
                 candidates += ReminderSession(
@@ -327,7 +330,8 @@ object ClassReminderScheduler {
                     room = course.room,
                     startMillis = startMillis,
                     endMillis = endMillis,
-                    breakStartMillis = ReminderTiming.breakStart(previousEnd, startMillis)
+                    breakStartMillis = if (course.isEvent) 0L else ReminderTiming.breakStart(previousEnd, startMillis),
+                    isEvent = course.isEvent
                 )
             }
         }
@@ -341,11 +345,11 @@ object ClassReminderScheduler {
      * 同一节课的四个闹钟都往这一个 id 上更新，用户只会看到一条通知。
      */
     private fun courseNotifyId(date: LocalDate, course: CourseEntity): Int =
-        if (course.customStartTime.isBlank()) notifyId(date, course.startSection)
+        if (!course.isEvent && course.customStartTime.isBlank()) notifyId(date, course.startSection)
         else (("$date|${course.id}").hashCode() and 0x3fffffff) or 0x40000000
 
     private fun courseRequestCode(date: LocalDate, course: CourseEntity, slot: Int): Int =
-        if (course.customStartTime.isBlank()) requestCode(date, course.startSection, slot)
+        if (!course.isEvent && course.customStartTime.isBlank()) requestCode(date, course.startSection, slot)
         else (("$date|${course.id}|$slot").hashCode() and 0x3fffffff) or 0x40000000
 
     private fun notifyId(date: LocalDate, section: Int): Int =

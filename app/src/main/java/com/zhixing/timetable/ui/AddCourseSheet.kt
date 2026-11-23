@@ -85,6 +85,7 @@ fun AddCourseSheet(
         scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
     }
 
+    var isEvent by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     var room by rememberSaveable { mutableStateOf("") }
     var teacher by rememberSaveable { mutableStateOf("") }
@@ -155,7 +156,7 @@ fun AddCourseSheet(
                     )
                     Spacer(Modifier.width(11.dp))
                     Text(
-                        text = "添加课程",
+                        text = if (isEvent) "添加日程待办" else "添加课程",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface
@@ -171,12 +172,20 @@ fun AddCourseSheet(
 
                 Spacer(Modifier.height(18.dp))
 
+                Row {
+                    androidx.compose.material3.FilterChip(selected = !isEvent,
+                        onClick = { isEvent = false }, label = { Text("课程") })
+                    Spacer(Modifier.width(12.dp))
+                    androidx.compose.material3.FilterChip(selected = isEvent,
+                        onClick = { isEvent = true }, label = { Text("日程待办") })
+                }
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("课程名（必填）") },
-                    placeholder = { Text("例如：线性代数（D）") },
+                    label = { Text(if (isEvent) "日程名称（必填）" else "课程名（必填）") },
+                    placeholder = { Text(if (isEvent) "例如：提交作业、社团会议" else "例如：线性代数（D）") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -185,13 +194,13 @@ fun AddCourseSheet(
                     value = room,
                     onValueChange = { room = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("教室") },
+                    label = { Text(if (isEvent) "地点（选填）" else "教室") },
                     placeholder = { Text("例如：1教103") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
+                if (!isEvent) OutlinedTextField(
                     value = teacher,
                     onValueChange = { teacher = it },
                     modifier = Modifier.fillMaxWidth(),
@@ -203,6 +212,8 @@ fun AddCourseSheet(
                 Spacer(Modifier.height(16.dp))
                 DayPicker(selectedDay) { selectedDay = it }
                 Spacer(Modifier.height(8.dp))
+                if (isEvent) Text("节次用于课表位置，提醒按下方起止时间整段计时", fontSize = 11.sp,
+                    color = colors.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionPicker(
                         label = "开始节",
@@ -270,13 +281,14 @@ fun AddCourseSheet(
                             NewCourseInput(
                                 name = name,
                                 room = room,
-                                teacher = teacher,
+                                teacher = if (isEvent) "" else teacher,
                                 dayOfWeek = selectedDay,
                                 startSection = startSection,
                                 endSection = endSection,
                                 weeksRaw = weeksRaw,
-                                customStartTime = if (customTime) startTime else "",
-                                customEndTime = if (customTime) endTime else ""
+                                customStartTime = if (customTime || isEvent) startTime else "",
+                                customEndTime = if (customTime || isEvent) endTime else "",
+                                isEvent = isEvent
                             )
                         )
                     },

@@ -38,5 +38,6 @@ data class CourseEntity(
     val isLocal: Boolean = false,
     /** 手动课程可独立指定时间；空字符串表示跟随学校节次作息。 */
     @ColumnInfo(defaultValue = "''") val customStartTime: String = "",
-    @ColumnInfo(defaultValue = "''") val customEndTime: String = ""
+    @ColumnInfo(defaultValue = "''") val customEndTime: String = "",
+    @ColumnInfo(defaultValue = "0") val isEvent: Boolean = false
 )

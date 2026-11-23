@@ -25,6 +25,12 @@ class ClassReminderReceiver : BroadcastReceiver() {
                 // 切换账号前已投递的旧广播也不能恢复旧账号课程。
                 val owner = intent.getStringExtra(ClassReminderScheduler.EXTRA_OWNER)
                 if (owner != null && owner != app.prefs.username.trim()) return
+                if (intent.getBooleanExtra(ClassReminderScheduler.EXTRA_IS_EVENT, false)) {
+                    val alertId = if (intent.getBooleanExtra(ClassReminderScheduler.EXTRA_SILENT, false)) null
+                        else intent.getIntExtra(ClassReminderScheduler.EXTRA_ID, 0).takeIf { it != 0 }
+                    refreshAlarms(context, app, alertId)
+                    return
+                }
                 ReminderDiagnostics.record("class_alarm_received")
                 val id = intent.getIntExtra(ClassReminderScheduler.EXTRA_ID, 0)
                 if (id == 0) return
@@ -80,11 +86,11 @@ class ClassReminderReceiver : BroadcastReceiver() {
         }.onFailure { ReminderDiagnostics.record("notify_failed", it) }
     }
 
-    private fun refreshAlarms(context: Context, app: ZhiXingApp) {
+    private fun refreshAlarms(context: Context, app: ZhiXingApp, alertId: Int? = null) {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                ReminderRecovery.reload(context.applicationContext)
+                ReminderRecovery.reload(context.applicationContext, alertId)
             } catch (error: Exception) {
                 ReminderDiagnostics.record("reload_failed", error)
             } finally {

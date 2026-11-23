@@ -49,7 +49,8 @@ data class CourseItem(
     /** true = 手动添加的课，详情里可以删 */
     val isLocal: Boolean = false,
     val customStartTime: String = "",
-    val customEndTime: String = ""
+    val customEndTime: String = "",
+    val isEvent: Boolean = false
 )
 
 /** 点空白格添加课程时提交的内容 */
@@ -62,7 +63,8 @@ data class NewCourseInput(
     val endSection: Int,
     val weeksRaw: String,
     val customStartTime: String = "",
-    val customEndTime: String = ""
+    val customEndTime: String = "",
+    val isEvent: Boolean = false
 )
 
 /** 课表页面的整体状态 */
@@ -608,7 +610,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 return
             }
             name.isBlank() -> {
-                _state.update { it.copy(message = "课程名得填一下") }
+                _state.update { it.copy(message = "名称得填一下") }
                 return
             }
             input.dayOfWeek !in 1..7 ||
@@ -619,7 +621,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
         if (!com.zhixing.timetable.util.CourseTimeRules.validCustomRange(input.customStartTime, input.customEndTime)) {
-            _state.update { it.copy(message = "请检查上课时间，结束时间应晚于开始时间") }
+            _state.update { it.copy(message = "请检查起止时间，结束时间应晚于开始时间") }
             return
         }
         val weeks = WeekUtils.parseWeeks(input.weeksRaw)
@@ -650,7 +652,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                     colorKey = "$name|${input.teacher.trim()}",
                     isLocal = true,
                     customStartTime = input.customStartTime,
-                    customEndTime = input.customEndTime
+                    customEndTime = input.customEndTime,
+                    isEvent = input.isEvent
                 )
             )
             _state.update {
@@ -666,7 +669,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         val owner = prefs.username.trim()
         viewModelScope.launch {
             repo.deleteLocalCourse(courseId, owner)
-            _state.update { it.copy(message = "手动添加的课已删除") }
+            _state.update { it.copy(message = "手动添加的内容已删除") }
         }
     }
 
@@ -691,7 +694,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         weeks = WeekUtils.csvToWeeks(weeks),
         isLocal = isLocal,
         customStartTime = customStartTime,
-        customEndTime = customEndTime
+        customEndTime = customEndTime,
+        isEvent = isEvent
     )
 
     private fun millisToDate(millis: Long): LocalDate? {

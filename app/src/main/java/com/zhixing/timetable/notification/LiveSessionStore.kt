@@ -16,9 +16,10 @@ data class ReminderSession(
     val room: String,
     val startMillis: Long,
     val endMillis: Long,
-    val breakStartMillis: Long = 0L
+    val breakStartMillis: Long = 0L,
+    val isEvent: Boolean = false
 ) {
-    fun onBreakAt(now: Long): Boolean = breakStartMillis > 0L &&
+    fun onBreakAt(now: Long): Boolean = !isEvent && breakStartMillis > 0L &&
         now >= breakStartMillis && now < startMillis
     /** 下课后再多留一会儿，给「下课」一点缓冲 */
     val endSafe: Long get() = endMillis.coerceAtLeast(startMillis + 60_000L)
@@ -43,35 +44,10 @@ class LiveSessionStore(context: Context) {
             clear()
             return
         }
-        val json = JSONObject().apply {
-            put("id", session.id)
-            put("course", session.courseName)
-            put("room", session.room)
-            put("startMillis", session.startMillis)
-            put("endMillis", session.endMillis)
-            put("breakStartMillis", session.breakStartMillis)
-        }
-        sp.edit().putString(KEY_SESSION, json.toString()).apply()
+        sp.edit().putString(KEY_SESSION, ReminderSessionCodec.encode(session)).apply()
     }
 
-    fun load(): ReminderSession? {
-        val raw = sp.getString(KEY_SESSION, null) ?: return null
-        return try {
-            val obj = JSONObject(raw)
-            val start = obj.optLong("startMillis", 0L)
-            if (start <= 0L) return null
-            ReminderSession(
-                id = obj.optInt("id", 0),
-                courseName = obj.optString("course"),
-                room = obj.optString("room"),
-                startMillis = start,
-                endMillis = obj.optLong("endMillis", start + 45 * 60_000L),
-                breakStartMillis = obj.optLong("breakStartMillis", 0L)
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
+    fun load(): ReminderSession? = sp.getString(KEY_SESSION, null)?.let(ReminderSessionCodec::decode)
 
     fun clear() {
         sp.edit().remove(KEY_SESSION).apply()
@@ -80,4 +56,26 @@ class LiveSessionStore(context: Context) {
     private companion object {
         const val KEY_SESSION = "session"
     }
+}
+
+/** 独立编解码，确保旧会话缺省类型仍按课程恢复。 */
+internal object ReminderSessionCodec {
+    fun encode(session: ReminderSession): String = JSONObject().apply {
+        put("id", session.id)
+        put("course", session.courseName)
+        put("room", session.room)
+        put("startMillis", session.startMillis)
+        put("endMillis", session.endMillis)
+        put("breakStartMillis", session.breakStartMillis)
+        put("isEvent", session.isEvent)
+    }.toString()
+
+    fun decode(raw: String): ReminderSession? = runCatching {
+        val obj = JSONObject(raw)
+        val start = obj.optLong("startMillis", 0L)
+        if (start <= 0L) return null
+        ReminderSession(obj.optInt("id", 0), obj.optString("course"), obj.optString("room"),
+            start, obj.optLong("endMillis", start + 45 * 60_000L),
+            obj.optLong("breakStartMillis", 0L), obj.optBoolean("isEvent", false))
+    }.getOrNull()
 }

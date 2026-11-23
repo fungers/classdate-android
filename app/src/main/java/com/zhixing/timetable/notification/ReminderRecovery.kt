@@ -42,14 +42,14 @@ internal object ReminderRecovery {
         }.onFailure { ReminderDiagnostics.record("recovery_schedule_failed", it) }
     }
 
-    suspend fun reload(context: Context) {
+    suspend fun reload(context: Context, alertId: Int? = null) {
         val app = context.applicationContext as ZhiXingApp
         val owner = app.prefs.username.trim()
         val courses = if (owner.isEmpty()) emptyList() else app.database.courseDao().getByOwner(owner)
         // DAO 读取期间切换账号或关闭提醒，必须以主线程最新状态为准。
         withContext(Dispatchers.Main.immediate) {
             if (app.prefs.username.trim() == owner) {
-                ClassReminderScheduler.reschedule(app, app.prefs, courses)
+                ClassReminderScheduler.reschedule(app, app.prefs, courses, alertId)
             }
         }
     }

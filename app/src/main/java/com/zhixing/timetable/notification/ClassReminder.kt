@@ -139,7 +139,8 @@ object ClassReminder {
         startMillis: Long,
         endMillis: Long,
         silent: Boolean = false,
-        breakStartMillis: Long = 0L
+        breakStartMillis: Long = 0L,
+        isEvent: Boolean = false
     ) {
         ensureChannel(context)
         val now = System.currentTimeMillis()
@@ -148,7 +149,9 @@ object ClassReminder {
         val existing = LiveSessionStore(context).load()
         // 正在上的课优先：下一节的「课前 20 分钟」闹钟经常落在上一节还在上时触发，
         // 这种时候不能把胶囊抢过去，等下课那一刻的衔接广播再来换
-        if (existing != null && now < existing.endSafe && existing.startMillis < startMillis) return
+        if (existing != null && !existing.isEvent && isEvent && existing.activeAt(now)) return
+        if (existing != null && existing.isEvent == isEvent &&
+            now < existing.endSafe && existing.startMillis < startMillis) return
         val nm = context.getSystemService(NotificationManager::class.java)
         if (existing != null && existing.id != id) nm?.cancel(existing.id)
 
@@ -158,7 +161,8 @@ object ClassReminder {
             room = room,
             startMillis = startMillis,
             endMillis = endMillis,
-            breakStartMillis = breakStartMillis
+            breakStartMillis = breakStartMillis,
+            isEvent = isEvent
         )
         LiveSessionStore(context).save(session)
 
@@ -187,39 +191,12 @@ object ClassReminder {
     ): Notification {
         val startMillis = session.startMillis
         val endSafe = session.endSafe
-        // 剩余时间一律按当前真实时间算。闹钟被系统省电延后时，
-        // 文案不会还硬写着「还有 20 分钟」，而是显示真实剩几分钟。
         val started = now >= startMillis
-        val ended = now >= endSafe
-        val onBreak = session.onBreakAt(now)
-        val leftMinutes = (((startMillis - now) + 59_999L) / 60_000L).toInt().coerceAtLeast(0)
-        val leftToEnd = (((endSafe - now) + 59_999L) / 60_000L).toInt().coerceAtLeast(0)
-        val roomLabel = compactRoom(session.room)
-
-        // 展开卡片三段：大标题 = 课程名，第二行 = 教室，第三行 = 倒计时
-        val title = session.courseName.ifBlank {
-            if (started) "正在上课" else "还有 $leftMinutes 分钟上课"
-        }
-        val text = roomLabel.ifBlank { "上课提醒" }
-        val subLine = when {
-            ended -> "已下课"
-            onBreak -> "课间休息 · ${leftMinutes}分后上课"
-            started -> "${leftToEnd}分下课"
-            leftMinutes <= 1 -> "马上上课"
-            else -> "${leftMinutes}分上课"
-        }
-
-        // 课前胶囊放地点（去哪儿上课），上课后换成离下课还有几分钟。
-        // 系统限制最多 7 个字，超出只会剩个图标，所以这里硬截。
-        val shortText = if (onBreak) {
-            "课间休息"
-        } else if (ended) {
-            "已下课"
-        } else if (started) {
-            "${leftToEnd}分下课".take(7)
-        } else {
-            roomLabel.ifBlank { "上课提醒" }.take(7)
-        }
+        val display = ReminderPresentation.describe(session, now)
+        val title = display.title
+        val text = display.text
+        val subLine = display.subLine
+        val shortText = display.shortText
 
         // 倒计时锚点：没上课就数到上课；已经上课就数到下课
         val anchor = if (started) endSafe else startMillis
