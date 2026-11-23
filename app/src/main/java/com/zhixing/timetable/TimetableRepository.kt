@@ -174,6 +174,10 @@ class TimetableRepository(
         dao.insert(entity)
     }
 
+    suspend fun updateLocalCourse(entity: CourseEntity): Boolean = withContext(Dispatchers.IO) {
+        dao.updateLocal(entity) == 1
+    }
+
     /** 删除手动添加的课（教务同步来的课不允许在这里删） */
     suspend fun deleteLocalCourse(id: Long, ownerId: String) = withContext(Dispatchers.IO) {
         dao.deleteLocal(id, ownerId)

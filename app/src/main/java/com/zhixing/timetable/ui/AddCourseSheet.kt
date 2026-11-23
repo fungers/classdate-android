@@ -71,8 +71,11 @@ fun AddCourseSheet(
     currentWeek: Int,
     sectionTimes: List<SectionTime>,
     onDismiss: () -> Unit,
-    onSubmit: (NewCourseInput) -> Unit
+    onSubmit: (NewCourseInput, (Boolean) -> Unit) -> Unit,
+    initialCourse: com.zhixing.timetable.vm.CourseItem? = null
 ) {
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     LaunchedEffect(Unit) { sheetState.expand() }
@@ -85,18 +88,18 @@ fun AddCourseSheet(
         scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
     }
 
-    var isEvent by rememberSaveable { mutableStateOf(false) }
-    var name by rememberSaveable { mutableStateOf("") }
-    var room by rememberSaveable { mutableStateOf("") }
-    var teacher by rememberSaveable { mutableStateOf("") }
-    var startSection by rememberSaveable { mutableStateOf(section) }
+    var isEvent by rememberSaveable { mutableStateOf(initialCourse?.isEvent ?: false) }
+    var name by rememberSaveable { mutableStateOf(initialCourse?.name.orEmpty()) }
+    var room by rememberSaveable { mutableStateOf(initialCourse?.room.orEmpty()) }
+    var teacher by rememberSaveable { mutableStateOf(initialCourse?.teacher.orEmpty()) }
+    var startSection by rememberSaveable { mutableStateOf(initialCourse?.startSection ?: section) }
     var endSection by rememberSaveable {
-        mutableStateOf((section + 1).coerceAtMost(WeekUtils.TOTAL_SECTIONS))
+        mutableStateOf(initialCourse?.endSection ?: (section + 1).coerceAtMost(WeekUtils.TOTAL_SECTIONS))
     }
-    var weeksRaw by rememberSaveable { mutableStateOf(CourseTimeRules.defaultWeeks(currentWeek)) }
-    var selectedDay by rememberSaveable { mutableStateOf(dayOfWeek) }
-    var customStart by rememberSaveable { mutableStateOf("") }
-    var customEnd by rememberSaveable { mutableStateOf("") }
+    var weeksRaw by rememberSaveable { mutableStateOf(initialCourse?.weeksRaw ?: CourseTimeRules.defaultWeeks(currentWeek)) }
+    var selectedDay by rememberSaveable { mutableStateOf(initialCourse?.dayOfWeek ?: dayOfWeek) }
+    var customStart by rememberSaveable { mutableStateOf(initialCourse?.customStartTime.orEmpty()) }
+    var customEnd by rememberSaveable { mutableStateOf(initialCourse?.customEndTime.orEmpty()) }
     var editingEnd by remember { mutableStateOf<Boolean?>(null) }
     val startTime = customStart.ifBlank { sectionTimes.getOrNull(startSection - 1)?.start.orEmpty() }
     val endTime = customEnd.ifBlank { sectionTimes.getOrNull(endSection - 1)?.end.orEmpty() }
@@ -109,7 +112,7 @@ fun AddCourseSheet(
 
     ModalBottomSheet(
         modifier = Modifier.edgeBounce(clip = false),
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         sheetState = sheetState,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         containerColor = colors.surface,
@@ -117,7 +120,7 @@ fun AddCourseSheet(
         dragHandle = null,
         scrimColor = Color.Black.copy(alpha = 0.45f)
     ) {
-        KeyboardFirstBackHandler { closeSheet() }
+        KeyboardFirstBackHandler { if (!saving) closeSheet() }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -156,7 +159,7 @@ fun AddCourseSheet(
                     )
                     Spacer(Modifier.width(11.dp))
                     Text(
-                        text = if (isEvent) "添加日程待办" else "添加课程",
+                        text = (if (initialCourse == null) "添加" else "编辑") + if (isEvent) "日程待办" else "课程",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface
@@ -275,10 +278,17 @@ fun AddCourseSheet(
                 )
 
                 Spacer(Modifier.height(22.dp))
+                if (saveFailed) Text("未能保存，请检查记录和当前账号后重试", color = colors.error, fontSize = 12.sp)
                 Button(
                     onClick = {
+                        saving = true
+                        saveFailed = false
+                        keyboard?.hide()
+                        focus.clearFocus()
                         onSubmit(
                             NewCourseInput(
+                                editingId = initialCourse?.id,
+                                editingOwnerId = initialCourse?.ownerId.orEmpty(),
                                 name = name,
                                 room = room,
                                 teacher = if (isEvent) "" else teacher,
@@ -290,19 +300,23 @@ fun AddCourseSheet(
                                 customEndTime = if (customTime || isEvent) endTime else "",
                                 isEvent = isEvent
                             )
-                        )
+                        ) { success ->
+                            saving = false
+                            if (success) closeSheet() else saveFailed = true
+                        }
                     },
-                    enabled = name.isNotBlank() && weeksValid && timeValid,
+                    enabled = !saving && name.isNotBlank() && weeksValid && timeValid,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("保存", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(if (saving) "保存中…" else if (initialCourse == null) "保存" else "保存修改", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 }
                 Spacer(Modifier.height(6.dp))
                 TextButton(
                     onClick = { closeSheet() },
+                    enabled = !saving,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("取消", color = colors.onSurfaceVariant)

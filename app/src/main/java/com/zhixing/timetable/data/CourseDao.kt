@@ -1,6 +1,7 @@
 package com.zhixing.timetable.data
 
 import androidx.room.Dao
+import androidx.room.Update
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Transaction
@@ -43,6 +44,20 @@ interface CourseDao {
     /** 删除一门手动课程（带 ownerId 防止误删别的账号的课） */
     @Query("DELETE FROM courses WHERE id = :id AND ownerId = :ownerId AND isLocal = 1")
     suspend fun deleteLocal(id: Long, ownerId: String)
+
+    @Query("SELECT * FROM courses WHERE id = :id AND ownerId = :ownerId AND isLocal = 1")
+    suspend fun getLocal(id: Long, ownerId: String): CourseEntity?
+
+    @Update
+    suspend fun updateExisting(item: CourseEntity): Int
+
+    /** 原位编辑，避免复制出重复课程；已删除、教务课程及其他账号记录不可改。 */
+    @Transaction
+    suspend fun updateLocal(item: CourseEntity): Int {
+        val original = getLocal(item.id, item.ownerId) ?: return 0
+        val updated = ManualCourseEdits.apply(original, item) ?: return 0
+        return updateExisting(updated)
+    }
 
     /** 清空某个账号的课程缓存 */
     @Query("DELETE FROM courses WHERE ownerId = :ownerId")

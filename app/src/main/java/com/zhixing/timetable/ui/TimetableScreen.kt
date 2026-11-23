@@ -143,7 +143,7 @@ fun TimetableScreen(
     onFontScaleChange: (Float) -> Unit,
     onReminderChange: (Boolean) -> Unit,
     onTestNotification: () -> Unit,
-    onAddCourse: (NewCourseInput) -> Unit,
+    onAddCourse: (NewCourseInput, (Boolean) -> Unit) -> Unit,
     onDeleteCourse: (Long) -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -154,6 +154,7 @@ fun TimetableScreen(
     var detailToken by remember { mutableStateOf(0) }
     // 点了哪个空白格（星期 to 节次），非空就弹「添加课程」
     var addSlot by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var editingCourse by remember(state.currentAccountId) { mutableStateOf<CourseItem?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showGrades by remember { mutableStateOf(false) }
     // 0 = 课表页，1 = 设置页全屏。系统侧滑返回时这个值直接跟着手指走，
@@ -327,6 +328,9 @@ fun TimetableScreen(
                 course = course,
                 sectionTimes = state.sectionTimes,
                 onDismiss = { detailCourse = null },
+                onEdit = if (course.isLocal && course.ownerId == state.currentAccountId) {
+                    { detailCourse = null; editingCourse = course }
+                } else null,
                 onDelete = if (course.isLocal) {
                     {
                         onDeleteCourse(course.id)
@@ -345,10 +349,21 @@ fun TimetableScreen(
                 currentWeek = state.selectedWeek,
                 sectionTimes = state.sectionTimes,
                 onDismiss = { addSlot = null },
-                onSubmit = { input ->
-                    onAddCourse(input)
-                    addSlot = null
-                }
+                onSubmit = onAddCourse
+            )
+        }
+    }
+
+    editingCourse?.let { course ->
+        key(state.currentAccountId, course.id) {
+            AddCourseSheet(
+                dayOfWeek = course.dayOfWeek,
+                section = course.startSection,
+                currentWeek = state.selectedWeek,
+                sectionTimes = state.sectionTimes,
+                initialCourse = course,
+                onDismiss = { editingCourse = null },
+                onSubmit = onAddCourse
             )
         }
     }
@@ -1088,11 +1103,13 @@ private fun CourseDetailSheet(
     course: CourseItem,
     sectionTimes: List<SectionTime>,
     onDismiss: () -> Unit,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
+    val editScope = rememberCoroutineScope()
     var copiedText by remember { mutableStateOf<String?>(null) }
     // 删除要点两次，防止手滑把手动加的课删掉
     var confirmDelete by remember { mutableStateOf(false) }
@@ -1221,6 +1238,14 @@ private fun CourseDetailSheet(
 
                 Spacer(Modifier.height(24.dp))
 
+                if (onEdit != null) {
+                    androidx.compose.material3.Button(
+                        onClick = { editScope.launch { sheetState.hide(); onEdit() } },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text(if (course.isEvent) "编辑日程待办" else "编辑课程") }
+                    Spacer(Modifier.height(8.dp))
+                }
                 if (onDelete != null) {
                     Box(
                         Modifier

@@ -37,6 +37,7 @@ import java.time.temporal.TemporalAdjusters
 /** 界面展示用的课程数据 */
 data class CourseItem(
     val id: Long,
+    val ownerId: String = "",
     val name: String,
     val teacher: String,
     val room: String,
@@ -55,6 +56,8 @@ data class CourseItem(
 
 /** 点空白格添加课程时提交的内容 */
 data class NewCourseInput(
+    val editingId: Long? = null,
+    val editingOwnerId: String = "",
     val name: String,
     val room: String,
     val teacher: String,
@@ -601,44 +604,52 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /** 点空白格手动加课。周次写法和教务一样，支持「1-16周」「1-8周(单)」「1,3,5周」 */
-    fun addCourse(input: NewCourseInput) {
+    fun addCourse(input: NewCourseInput, onSaved: (Boolean) -> Unit) {
+        fun reject(message: String) {
+            _state.update { it.copy(message = message) }
+            onSaved(false)
+        }
         val owner = prefs.username.trim()
         val name = input.name.trim()
+        if (input.editingId != null && input.editingOwnerId != owner) {
+            reject("账号已切换，请重新打开后编辑")
+            return
+        }
         when {
             owner.isBlank() -> {
-                _state.update { it.copy(message = "先登录教务账号，再添加课程") }
+                reject("先登录教务账号，再添加课程")
                 return
             }
             name.isBlank() -> {
-                _state.update { it.copy(message = "名称得填一下") }
+                reject("名称得填一下")
                 return
             }
             input.dayOfWeek !in 1..7 ||
                 input.startSection !in 1..WeekUtils.TOTAL_SECTIONS ||
                 input.endSection !in input.startSection..WeekUtils.TOTAL_SECTIONS -> {
-                _state.update { it.copy(message = "节次不对，检查一下开始和结束节") }
+                reject("节次不对，检查一下开始和结束节")
                 return
             }
         }
         if (!com.zhixing.timetable.util.CourseTimeRules.validCustomRange(input.customStartTime, input.customEndTime)) {
-            _state.update { it.copy(message = "请检查起止时间，结束时间应晚于开始时间") }
+            reject("请检查起止时间，结束时间应晚于开始时间")
             return
         }
         val weeks = WeekUtils.parseWeeks(input.weeksRaw)
         if (weeks.isEmpty()) {
-            _state.update { it.copy(message = "周次没看懂，写成 1-16周 这样，单周就写 1-15周(单)") }
+            reject("周次没看懂，写成 1-16周 这样，单周就写 1-15周(单)")
             return
         }
         val weeksRaw = input.weeksRaw.trim().ifBlank { WeekUtils.weeksToCsv(weeks) + "周" }
         // 同一时段已经有课的话，格子里只显示一门，提前跟用户说清楚
         val clash = latestCourses.any {
-            it.dayOfWeek == input.dayOfWeek &&
+            it.id != input.editingId && it.dayOfWeek == input.dayOfWeek &&
                 it.startSection <= input.endSection && input.startSection <= it.endSection &&
                 WeekUtils.csvToWeeks(it.weeks).any { week -> week in weeks }
         }
         viewModelScope.launch {
-            repo.addLocalCourse(
-                CourseEntity(
+            val entity = CourseEntity(
+                    id = input.editingId ?: 0L,
                     ownerId = owner,
                     name = name,
                     teacher = input.teacher.trim(),
@@ -655,12 +666,24 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                     customEndTime = input.customEndTime,
                     isEvent = input.isEvent
                 )
-            )
+            try {
+                if (input.editingId == null) repo.addLocalCourse(entity)
+                else if (!repo.updateLocalCourse(entity)) {
+                    reject("这条手动记录已不存在，请刷新后重试")
+                    return@launch
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                reject("保存失败，请重试")
+                return@launch
+            }
             _state.update {
                 it.copy(
-                    message = "已添加：$name" + if (clash) "（这个时段已有别的课，格子里只显示一门）" else ""
+                    message = (if (input.editingId == null) "已添加：" else "已修改：") + name + if (clash) "（这个时段已有别的课，格子里只显示一门）" else ""
                 )
             }
+            onSaved(true)
         }
     }
 
@@ -683,6 +706,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun CourseEntity.toItem(): CourseItem = CourseItem(
         id = id,
+        ownerId = ownerId,
         name = name,
         teacher = teacher,
         room = room,

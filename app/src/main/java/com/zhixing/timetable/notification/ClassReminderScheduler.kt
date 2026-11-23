@@ -275,7 +275,7 @@ object ClassReminderScheduler {
             return
         }
         // 重排以最新课表为准，移除旧课程后不能被旧会话的“正在上课优先”挡住。
-        LiveSessionStore(context).load()?.takeIf { it.id != session.id || it.startMillis != session.startMillis }?.let {
+        LiveSessionStore(context).load()?.takeIf { it.id != session.id || it.startMillis != session.startMillis || it.isEvent != session.isEvent }?.let {
             stopLiveSession(context)
         }
         ClassReminder.showClassReminder(context, session.id, session.courseName, session.room,
