@@ -41,7 +41,13 @@ class ClassLiveService : Service() {
             return START_NOT_STICKY
         }
 
-        startForegroundSafely(session)
+        if (!startForegroundSafely(session)) {
+            // 保留会话和独立闹钟；结束这个未能晋升前台的服务，避免系统超时杀进程。
+            handler.removeCallbacks(tick)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        ReminderDiagnostics.record("foreground_started")
         handler.removeCallbacks(tick)
         handler.post(tick)
         ClassReminderScheduler.armWatchdog(this)
@@ -50,7 +56,9 @@ class ClassLiveService : Service() {
 
     /** 被划掉时留一个 5 分钟后的看门狗，尽量把自己拉回来 */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        ClassReminderScheduler.armWatchdog(this)
+        LiveSessionStore(this).load()?.takeIf { it.activeAt(System.currentTimeMillis()) }?.let {
+            ClassReminderScheduler.continueSession(this, it, System.currentTimeMillis())
+        }
         super.onTaskRemoved(rootIntent)
     }
 
@@ -77,6 +85,7 @@ class ClassLiveService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm != null && ClassReminder.canPostNotifications(this)) {
             runCatching { nm.notify(session.id, ClassReminder.buildNotification(this, session, now, silent = true)) }
+                .onFailure { ReminderDiagnostics.record("notify_failed", it) }
         }
         ClassReminderScheduler.armWatchdog(this)
 
@@ -85,16 +94,16 @@ class ClassLiveService : Service() {
         return (nextAt - now).coerceAtLeast(1L)
     }
 
-    private fun startForegroundSafely(session: ReminderSession) {
+    private fun startForegroundSafely(session: ReminderSession): Boolean {
         val notification = ClassReminder.buildNotification(this, session, System.currentTimeMillis(), silent = true)
-        runCatching {
+        return runCatching {
             if (Build.VERSION.SDK_INT >= 34) {
                 // Android 14 起必须显式给 type，清单里也声明了 specialUse
                 startForeground(session.id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
                 startForeground(session.id, notification)
             }
-        }
+        }.onFailure { ReminderDiagnostics.record("foreground_failed", it) }.isSuccess
     }
 
     private fun shutdown(notificationId: Int?, cancelNotification: Boolean) {
@@ -114,16 +123,16 @@ class ClassLiveService : Service() {
          * 拉起服务。Android 12+ 后台启动前台服务有限制，这里用 runCatching 兜住：
          * 万一把服务拦了，调用方还会退回去直接发一条普通通知，不至于没提醒。
          */
-        fun start(context: Context) {
+        fun start(context: Context): Boolean {
             val ctx = context.applicationContext
             val intent = Intent(ctx, ClassLiveService::class.java)
-            runCatching {
+            return runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     ctx.startForegroundService(intent)
                 } else {
                     ctx.startService(intent)
                 }
-            }
+            }.onFailure { ReminderDiagnostics.record("service_start_failed", it) }.isSuccess
         }
     }
 }

@@ -1,6 +1,15 @@
 package com.zhixing.timetable.ui
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.ActivityManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
@@ -131,8 +140,25 @@ fun SettingsScreen(
             Toast.makeText(context, "没给通知权限，测试通知发不出来", Toast.LENGTH_SHORT).show()
         }
     }
-    // 每次都现查，用户从系统设置返回后能立刻看到新状态
-    val capsuleStatus = ClassReminder.liveUpdateStatus(context)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var capsuleStatus by remember { mutableStateOf(ClassReminder.liveUpdateStatus(context)) }
+    fun exactAllowed() = Build.VERSION.SDK_INT < 31 ||
+        context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
+    fun backgroundRestricted() = Build.VERSION.SDK_INT >= 28 &&
+        context.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted == true
+    var exactReady by remember { mutableStateOf(exactAllowed()) }
+    var backgroundBlocked by remember { mutableStateOf(backgroundRestricted()) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                capsuleStatus = ClassReminder.liveUpdateStatus(context)
+                exactReady = exactAllowed()
+                backgroundBlocked = backgroundRestricted()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var showDatePicker by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -275,6 +301,25 @@ fun SettingsScreen(
                             },
                             onClick = { ClassReminder.openPromoteSettings(context) },
                             showDivider = true
+                        )
+                        NavRow(
+                            title = "后台提醒",
+                            subtitle = when {
+                                backgroundBlocked -> "后台运行受限"
+                                !exactReady -> "精确提醒未允许，可能延迟"
+                                else -> "精确提醒已允许"
+                            },
+                            onClick = {
+                                val action = if (!exactReady && Build.VERSION.SDK_INT >= 31)
+                                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
+                                else Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                                runCatching {
+                                    context.startActivity(Intent(action, Uri.parse("package:${context.packageName}")))
+                                }.onFailure {
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.parse("package:${context.packageName}"))) }
+                                }
+                            }
                         )
                         NavRow(
                             title = "测试通知",

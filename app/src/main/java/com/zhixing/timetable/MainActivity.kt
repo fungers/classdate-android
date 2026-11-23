@@ -18,6 +18,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.zhixing.timetable.ui.AccountNavigation
 import com.zhixing.timetable.ui.LocalIsDarkTheme
 import com.zhixing.timetable.ui.LoginScreen
@@ -33,6 +36,10 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         (application as ZhiXingApp).dailySync.onOpen()
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { com.zhixing.timetable.notification.ReminderRecovery.reload(applicationContext) }
+                .onFailure { com.zhixing.timetable.notification.ReminderDiagnostics.record("foreground_reload_failed", it) }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

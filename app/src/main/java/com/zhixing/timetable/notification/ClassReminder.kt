@@ -88,7 +88,9 @@ object ClassReminder {
             return false
         }
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
-        return nm.areNotificationsEnabled()
+        return nm.areNotificationsEnabled() &&
+            (nm.getNotificationChannel(CHANNEL_ID)?.importance ?: NotificationManager.IMPORTANCE_HIGH) >
+            NotificationManager.IMPORTANCE_NONE
     }
 
     /** 系统是否允许把通知提升成胶囊（用户可以在设置里关掉） */
@@ -164,8 +166,9 @@ object ClassReminder {
         if (canPostNotifications(context)) {
             runCatching {
                 nm?.notify(id, buildNotification(context, session, now, silent = silent))
-            }
+            }.onFailure { ReminderDiagnostics.record("notify_failed", it) }
         }
+        ClassReminderScheduler.continueSession(context, session, now)
         ClassLiveService.start(context)
     }
 

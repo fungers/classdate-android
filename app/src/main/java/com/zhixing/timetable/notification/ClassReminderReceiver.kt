@@ -22,6 +22,10 @@ class ClassReminderReceiver : BroadcastReceiver() {
         when (intent.action) {
             ClassReminderScheduler.ACTION_CLASS_REMINDER -> {
                 if (!app.prefs.reminderEnabled) return
+                // 切换账号前已投递的旧广播也不能恢复旧账号课程。
+                val owner = intent.getStringExtra(ClassReminderScheduler.EXTRA_OWNER)
+                if (owner != null && owner != app.prefs.username.trim()) return
+                ReminderDiagnostics.record("class_alarm_received")
                 val id = intent.getIntExtra(ClassReminderScheduler.EXTRA_ID, 0)
                 if (id == 0) return
                 val startMillis = intent.getLongExtra(
@@ -43,47 +47,27 @@ class ClassReminderReceiver : BroadcastReceiver() {
                 )
             }
 
-            ClassReminderScheduler.ACTION_LIVE_TICK -> {
-                if (!app.prefs.reminderEnabled) return
-                val session = LiveSessionStore(context).load() ?: return
-                val now = System.currentTimeMillis()
-                if (!session.activeAt(now)) {
-                    LiveSessionStore(context).clear()
-                    ClassReminderScheduler.cancelLiveTick(context)
-                    ClassReminderScheduler.cancelWatchdog(context)
-                    context.getSystemService(NotificationManager::class.java)?.cancel(session.id)
-                    return
-                }
-                // 先自己把胶囊补上：前台服务可能被系统拦着起不来，
-                // 但广播这一下是实打实到了，直接发通知最快最稳
-                repostCapsule(context, session, now)
-                ClassLiveService.start(context)
-                // 闹钟自己续下一刻：服务要是没活过来，这条链子也不能断
-                ClassReminderScheduler.armLiveTick(context,
-                    ReminderTiming.nextRefreshAt(session.startMillis, session.endSafe, now))
-            }
-
+            ClassReminderScheduler.ACTION_LIVE_TICK,
             ClassReminderScheduler.ACTION_LIVE_WATCHDOG -> {
                 if (!app.prefs.reminderEnabled) return
-                val session = LiveSessionStore(context).load() ?: return
+                val session = LiveSessionStore(context).load()
                 val now = System.currentTimeMillis()
-                if (!session.activeAt(now)) {
-                    LiveSessionStore(context).clear()
-                    ClassReminderScheduler.cancelLiveTick(context)
-                    ClassReminderScheduler.cancelWatchdog(context)
-                    context.getSystemService(NotificationManager::class.java)?.cancel(session.id)
+                if (session == null || !session.activeAt(now)) {
+                    // 会话丢失或课后衔接广播延迟时，从当前账号课表恢复。
+                    refreshAlarms(context, app)
                     return
                 }
                 repostCapsule(context, session, now)
+                ClassReminderScheduler.continueSession(context, session, now)
                 ClassLiveService.start(context)
-                ClassReminderScheduler.armLiveTick(context,
-                    ReminderTiming.nextRefreshAt(session.startMillis, session.endSafe, now))
-                ClassReminderScheduler.armWatchdog(context)
             }
 
             ClassReminderScheduler.ACTION_DAILY_REFRESH,
             Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_MY_PACKAGE_REPLACED -> refreshAlarms(context, app)
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> refreshAlarms(context, app)
         }
     }
 
@@ -93,22 +77,16 @@ class ClassReminderReceiver : BroadcastReceiver() {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         runCatching {
             nm.notify(session.id, ClassReminder.buildNotification(context, session, now, silent = true))
-        }
+        }.onFailure { ReminderDiagnostics.record("notify_failed", it) }
     }
 
     private fun refreshAlarms(context: Context, app: ZhiXingApp) {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val ownerId = app.prefs.username.trim()
-                val courses = if (ownerId.isEmpty()) {
-                    emptyList()
-                } else {
-                    app.database.courseDao().getByOwner(ownerId)
-                }
-                ClassReminderScheduler.reschedule(context.applicationContext, app.prefs, courses)
-            } catch (_: Exception) {
-                // 开机/每日刷新失败就先算了，下次打开 App 会自动补排
+                ReminderRecovery.reload(context.applicationContext)
+            } catch (error: Exception) {
+                ReminderDiagnostics.record("reload_failed", error)
             } finally {
                 pendingResult.finish()
             }

@@ -31,6 +31,7 @@ object ClassReminderScheduler {
     const val ACTION_LIVE_TICK = "com.zhixing.timetable.action.LIVE_TICK"
 
     const val EXTRA_ID = "extra_id"
+    const val EXTRA_OWNER = "extra_owner"
     const val EXTRA_COURSE = "extra_course"
     const val EXTRA_ROOM = "extra_room"
     const val EXTRA_START_MILLIS = "extra_start_millis"
@@ -62,24 +63,22 @@ object ClassReminderScheduler {
     /** 课后切换用的 requestCode 槽位，跟课前四个时刻错开 */
     private const val HANDOVER_SLOT = 5
 
+    @Synchronized
     fun reschedule(context: Context, prefs: AppPrefs, courses: List<CourseEntity>) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         cancelPending(context, am, prefs)
 
         if (!prefs.reminderEnabled) {
             cancelDailyRefresh(context, am)
-            cancelWatchdog(context)
-            // 关掉提醒时把已经在展示的那条也撤掉，不然它要挂到下课才走
-            LiveSessionStore(context).load()?.let { session ->
-                context.getSystemService(android.app.NotificationManager::class.java)
-                    ?.cancel(session.id)
-            }
-            LiveSessionStore(context).clear()
+            stopLiveSession(context)
+            ReminderRecovery.cancel(context)
             return
         }
 
         val semesterStart = prefs.semesterStart
         if (semesterStart <= 0L || courses.isEmpty()) {
+            stopLiveSession(context)
+            ReminderRecovery.cancel(context)
             // 还没同步过课表，只留每日刷新，等课表来了自己补上
             scheduleDailyRefresh(context, am)
             return
@@ -92,6 +91,7 @@ object ClassReminderScheduler {
         val now = System.currentTimeMillis()
         val today = LocalDate.now()
         val codes = mutableSetOf<Int>()
+        val recoveryTimes = mutableListOf<Long>()
 
         for (offset in 0 until DAYS_AHEAD) {
             val date = today.plusDays(offset.toLong())
@@ -123,6 +123,7 @@ object ClassReminderScheduler {
 
                     val intent = Intent(context, ClassReminderReceiver::class.java).apply {
                         action = ACTION_CLASS_REMINDER
+                        putExtra(EXTRA_OWNER, prefs.username.trim())
                         putExtra(EXTRA_ID, notifyId(date, course.startSection))
                         putExtra(EXTRA_COURSE, course.name)
                         putExtra(EXTRA_ROOM, course.room)
@@ -137,6 +138,7 @@ object ClassReminderScheduler {
                         intent,
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
+                    recoveryTimes += triggerAt
                     setAlarm(am, triggerAt, pending)
                 }
 
@@ -157,6 +159,7 @@ object ClassReminderScheduler {
                                 val intent =
                                     Intent(context, ClassReminderReceiver::class.java).apply {
                                         action = ACTION_CLASS_REMINDER
+                                        putExtra(EXTRA_OWNER, prefs.username.trim())
                                         putExtra(EXTRA_ID, notifyId(date, next.startSection))
                                         putExtra(EXTRA_COURSE, next.name)
                                         putExtra(EXTRA_ROOM, next.room)
@@ -171,6 +174,7 @@ object ClassReminderScheduler {
                                     intent,
                                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                                 )
+                                recoveryTimes += triggerAt
                                 setAlarm(am, triggerAt, pending)
                             }
                         }
@@ -183,6 +187,8 @@ object ClassReminderScheduler {
         scheduleDailyRefresh(context, am)
         // 顺便看一下「现在」是不是正在某节课的窗口里：是的话把常驻服务拉起来
         syncLiveSession(context, prefs, courses)
+        LiveSessionStore(context).load()?.let { recoveryTimes += it.endSafe + ReminderTiming.GRACE_MS }
+        ReminderRecovery.schedule(context, ReminderRecoveryPolicy.nextAttempt(now, recoveryTimes))
     }
 
     /**
@@ -259,12 +265,32 @@ object ClassReminderScheduler {
     fun syncLiveSession(context: Context, prefs: AppPrefs, courses: List<CourseEntity>) {
         if (!prefs.reminderEnabled) return
         val now = System.currentTimeMillis()
-        val session = liveSessionAt(now, prefs, courses) ?: return
-        LiveSessionStore(context).load()?.takeIf { it.id != session.id }?.let {
-            context.getSystemService(android.app.NotificationManager::class.java)?.cancel(it.id)
+        val session = liveSessionAt(now, prefs, courses)
+        if (session == null) {
+            stopLiveSession(context)
+            return
         }
-        LiveSessionStore(context).save(session)
-        ClassLiveService.start(context)
+        // 重排以最新课表为准，移除旧课程后不能被旧会话的“正在上课优先”挡住。
+        LiveSessionStore(context).load()?.takeIf { it.id != session.id || it.startMillis != session.startMillis }?.let {
+            stopLiveSession(context)
+        }
+        ClassReminder.showClassReminder(context, session.id, session.courseName, session.room,
+            session.startMillis, session.endMillis, silent = true, breakStartMillis = session.breakStartMillis)
+    }
+
+    /** 不依赖前台服务启动成功，先把下一次刷新和补救续上。 */
+    fun continueSession(context: Context, session: ReminderSession, now: Long) {
+        armLiveTick(context, ReminderTiming.nextRefreshAt(session.startMillis, session.endSafe, now))
+        armWatchdog(context)
+    }
+
+    fun stopLiveSession(context: Context) {
+        cancelLiveTick(context)
+        cancelWatchdog(context)
+        val store = LiveSessionStore(context)
+        store.load()?.let { context.getSystemService(android.app.NotificationManager::class.java)?.cancel(it.id) }
+        store.clear()
+        context.stopService(Intent(context, ClassLiveService::class.java))
     }
 
     private fun liveSessionAt(
@@ -306,17 +332,7 @@ object ClassReminderScheduler {
         }
         if (candidates.isEmpty()) return null
 
-        // 正在上的（最新的那节）优先，否则看最早要上的那节
-        val ongoing = candidates
-            .filter { now >= it.startMillis && now < it.endSafe }
-            .maxByOrNull { it.startMillis }
-        if (ongoing != null) return ongoing
-        val upcoming = candidates
-            .filter { now < it.startMillis && now >= it.startMillis - ReminderSession.PRE_MS }
-            .minByOrNull { it.startMillis }
-        if (upcoming != null) return upcoming
-        return candidates.filter { now >= it.endSafe && it.activeAt(now) }
-            .maxByOrNull { it.endSafe }
+        return ReminderRecoveryPolicy.selectSession(candidates, now)
     }
 
     /**
@@ -334,12 +350,17 @@ object ClassReminderScheduler {
         date.toEpochDay().toInt() * 10_000 + section * 10 + slot
 
     private fun setAlarm(am: AlarmManager, triggerAtMillis: Long, pending: PendingIntent) {
-        if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
-        } else {
-            // 用户没给「闹钟和提醒」权限时退一步：系统会在省电窗口里补发，可能晚几分钟
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+        try {
+            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+                return
+            }
+        } catch (error: SecurityException) {
+            // 检查后权限仍可能被撤销，退到非精确闹钟并保留补救任务。
+            ReminderDiagnostics.record("exact_alarm_denied", error)
         }
+        runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending) }
+            .onFailure { ReminderDiagnostics.record("alarm_failed", it) }
     }
 
     private fun scheduleDailyRefresh(context: Context, am: AlarmManager) {
