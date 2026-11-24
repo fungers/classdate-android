@@ -18,7 +18,7 @@ object TimetableParser {
         } catch (e: JwglException) {
             throw e
         } catch (e: Exception) {
-            throw JwglException("教务返回的课表数据格式异常")
+            throw JwglException("教务系统返回的课表数据格式异常，请稍后再试")
         }
     }
 
@@ -112,7 +112,7 @@ object TimetableParser {
         val table = doc.selectFirst("table#kbtable")
             ?: doc.selectFirst("table.kb")
             ?: doc.selectFirst("#kbtable")
-        if (table == null) throw JwglException("教务返回的不是可识别的课表数据")
+        if (table == null) throw JwglException("教务系统返回的课表页面异常，请稍后再试")
 
         val courses = mutableListOf<RawCourse>()
         val rows = table.select("tr")

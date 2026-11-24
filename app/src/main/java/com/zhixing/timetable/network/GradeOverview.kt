@@ -29,7 +29,7 @@ object GradeOverviewParser {
     fun pendingCourses(body: String, year: String, term: String): List<GradeItem> {
         val root = JSONObject(body)
         val lists = listOf("kbList", "sjkList", "jxhjkcList")
-        if (lists.none { root.optJSONArray(it) != null }) throw JwglException("未出分课程数据格式异常")
+        if (lists.none { root.optJSONArray(it) != null }) throw JwglException("教务系统返回的未出分课程数据格式异常，请稍后再试")
         val courses = mutableListOf<GradeItem>()
         lists.forEach { key ->
             val rows = root.optJSONArray(key) ?: return@forEach

@@ -89,16 +89,8 @@ class TimetableRepository(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: JwglException) {
-            throw SyncException(e.message ?: "教务系统返回异常")
-        } catch (e: UnknownHostException) {
-            throw SyncException("网络不可用，无法连接教务系统")
-        } catch (e: SocketTimeoutException) {
-            throw SyncException("连接教务系统超时，请稍后重试")
-        } catch (e: IOException) {
-            throw SyncException("网络异常，请检查网络后重试")
         } catch (e: Exception) {
-            throw SyncException("同步失败：${e.message ?: "未知错误"}")
+            throw SyncException(com.zhixing.timetable.network.JwglErrors.message(e))
         }
 
         if (result.courses.isEmpty()) {

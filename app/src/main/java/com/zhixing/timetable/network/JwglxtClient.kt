@@ -86,8 +86,8 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
 
     private fun get(url: String, referer: String? = null): String {
         client.newCall(baseRequest(url, referer).build()).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw IOException("请求失败：HTTP ${resp.code}")
+            if (!resp.isSuccessful) throw JwglException(JwglErrors.http(resp.code))
+            val body = resp.body?.string().orEmpty().also(JwglErrors::checkBody)
             return body
         }
     }
@@ -98,7 +98,7 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
         val loginPage = get(loginUrl)
         val doc = Jsoup.parse(loginPage)
         if (doc.selectFirst("input#yhm") == null) {
-            throw JwglException("无法打开教务登录页，请检查网络后重试")
+            throw JwglException("教务系统返回的登录页面异常，请稍后再试")
         }
 
         val csrfToken = doc.selectFirst("input#csrftoken")?.attr("value")?.trim().orEmpty()
@@ -129,8 +129,8 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
             .build()
 
         client.newCall(baseRequest(loginUrl).post(form).build()).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw IOException("登录请求失败：HTTP ${resp.code}")
+            if (!resp.isSuccessful) throw JwglException(JwglErrors.http(resp.code))
+            val body = resp.body?.string().orEmpty().also(JwglErrors::checkBody)
 
             val finalUrl = resp.request.url.toString()
             val tips = Jsoup.parse(body).selectFirst("#tips")?.text()?.trim()
@@ -172,8 +172,8 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
                 .post(form)
                 .build()
         ).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("课表请求失败：HTTP ${resp.code}")
-            resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw JwglException(JwglErrors.http(resp.code))
+            resp.body?.string().orEmpty().also(JwglErrors::checkBody)
         }
         ensureLoggedIn(body)
 
@@ -212,8 +212,8 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
                 baseRequest("$baseUrl/kbcx/xskbcx_cxXsKb.html?gnmkdm=$GNMKDM", timetableIndex)
                     .header("X-Requested-With", "XMLHttpRequest").post(form).build()
             ).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("课程查询失败：HTTP ${response.code}")
-                response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw JwglException(JwglErrors.http(response.code))
+                response.body?.string().orEmpty().also(JwglErrors::checkBody)
             }
             ensureLoggedIn(body)
             GradeOverview(GradeOverviewParser.merge(grades, GradeOverviewParser.pendingCourses(body, year, term)), year, term, true)
@@ -237,13 +237,13 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
                 baseRequest("$baseUrl/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005", indexUrl)
                     .header("X-Requested-With", "XMLHttpRequest").post(form).build()
             ).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("成绩查询失败：HTTP ${response.code}")
-                response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw JwglException(JwglErrors.http(response.code))
+                response.body?.string().orEmpty().also(JwglErrors::checkBody)
             }
             ensureLoggedIn(body)
             val result = try { GradeParser.parse(body) } catch (e: JwglException) {
                 throw e
-            } catch (_: Exception) { throw JwglException("成绩数据格式异常，请稍后重试") }
+            } catch (_: Exception) { throw JwglException("教务系统返回的成绩数据格式异常，请稍后再试") }
             items.addAll(result.items)
             if (items.size >= result.total) break
             if (result.items.isEmpty() || page >= 100) throw JwglException("成绩列表未加载完整，请重新查询")

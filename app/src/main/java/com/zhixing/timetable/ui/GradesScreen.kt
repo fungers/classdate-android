@@ -95,12 +95,7 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = when (e) {
-                    is JwglException -> e.message ?: "教务系统暂时无法查询"
-                    is SocketTimeoutException -> "连接教务系统超时，请重试"
-                    is IOException -> "网络异常，请检查网络后重试"
-                    else -> "成绩查询失败，请稍后重试"
-                }
+                error = com.zhixing.timetable.network.JwglErrors.message(e)
             } finally {
                 client.clearSession()
                 loading = false
