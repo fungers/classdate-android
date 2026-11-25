@@ -29,7 +29,8 @@ class SyncException(message: String) : Exception(message)
  */
 class TimetableRepository(
     private val prefs: AppPrefs,
-    private val dao: CourseDao
+    private val dao: CourseDao,
+    private val onTimetableChanged: (String, List<com.zhixing.timetable.sync.TimetableChanges.Change>) -> Unit = { _, _ -> }
 ) {
 
     private val client = JwglxtClient()
@@ -103,17 +104,19 @@ class TimetableRepository(
             }
         }
         requireCurrent()
-        withContext(Dispatchers.IO) { saveCourses(result, username.trim()) }
+        val changes = withContext(Dispatchers.IO) { saveCourses(result, username.trim()) }
         withContext(Dispatchers.Main.immediate) {
             requireCurrent()
             rememberAccount(username.trim(), password, result)
             updates.tryEmit(username.trim())
+            // 通知权限或系统通知异常不影响已成功的课表同步。
+            runCatching { onTimetableChanged(username.trim(), changes) }
         }
         return result
     }
 
     /** 把抓到的课程写入数据库（只替换该账号的那一份） */
-    private suspend fun saveCourses(result: TimetableFetchResult, ownerId: String) {
+    private suspend fun saveCourses(result: TimetableFetchResult, ownerId: String): List<com.zhixing.timetable.sync.TimetableChanges.Change> {
         val entities = result.courses.map { raw ->
             val weeks = WeekUtils.parseWeeks(raw.weeksRaw)
             CourseEntity(
@@ -130,7 +133,11 @@ class TimetableRepository(
                 colorKey = "${raw.name}|${raw.teacher}"
             )
         }
-        dao.replaceByOwner(ownerId, entities)
+        val semester = result.semesterName.trim()
+        val sameSemester = semester.isNotEmpty() && prefs.timetableBaselineSemester(ownerId).trim() == semester
+        val previous = dao.replaceAndGetPrevious(ownerId, entities)
+        prefs.recordTimetableBaseline(ownerId, semester)
+        return if (sameSemester) com.zhixing.timetable.sync.TimetableChanges.detect(previous, entities, ownerId) else emptyList()
     }
 
     /** 记住账号、学生信息、学期名，并在首次同步时估算开学日期 */

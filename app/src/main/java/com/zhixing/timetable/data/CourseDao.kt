@@ -33,6 +33,14 @@ interface CourseDao {
         insertAll(items)
     }
 
+    /** 在同一事务中取得旧快照并替换，写入失败时不会产生变更提醒。 */
+    @Transaction
+    suspend fun replaceAndGetPrevious(ownerId: String, items: List<CourseEntity>): List<CourseEntity> {
+        val previous = getByOwner(ownerId)
+        replaceByOwner(ownerId, items)
+        return previous
+    }
+
     /** 只清教务同步来的课程 */
     @Query("DELETE FROM courses WHERE ownerId = :ownerId AND isLocal = 0")
     suspend fun clearRemoteByOwner(ownerId: String)

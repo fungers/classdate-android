@@ -61,6 +61,14 @@ class AppPrefs(context: Context) {
 
     fun lastSyncFor(owner: String): Long = sp.getLong("last_sync_owner_$owner", 0L)
 
+    fun timetableBaselineSemester(owner: String): String =
+        sp.getString("timetable_baseline_semester_$owner", null)
+            ?: if (username.trim() == owner && lastSyncFor(owner) > 0L) semesterName else ""
+
+    fun recordTimetableBaseline(owner: String, semester: String) {
+        sp.edit().putString("timetable_baseline_semester_$owner", semester).apply()
+    }
+
     fun recordSync(owner: String, time: Long) {
         sp.edit().putLong(KEY_LAST_SYNC, time).putLong("last_sync_owner_$owner", time).apply()
     }
