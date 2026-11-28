@@ -65,6 +65,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -157,6 +159,7 @@ fun TimetableScreen(
     var editingCourse by remember(state.currentAccountId) { mutableStateOf<CourseItem?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showGrades by remember { mutableStateOf(false) }
+    var showXgxt by remember { mutableStateOf(false) }
     // 0 = 课表页，1 = 设置页全屏。系统侧滑返回时这个值直接跟着手指走，
     // 所以设置页是「跟手」退出的，不是播一段固定动画。
     val settingsProgress = remember { Animatable(0f) }
@@ -219,6 +222,10 @@ fun TimetableScreen(
                             scope.launch { drawerState.close() }
                             showGrades = true
                         },
+                        onOpenXgxt = {
+                            scope.launch { drawerState.close() }
+                            showXgxt = true
+                        },
                         onLogout = onLogout,
                         onCheckUpdate = onCheckUpdate
                     )
@@ -227,12 +234,17 @@ fun TimetableScreen(
                     Scaffold(
                         containerColor = MaterialTheme.colorScheme.background,
                         snackbarHost = { SnackbarHost(snackbarHostState) },
+                        floatingActionButton = {
+                            ReturnToCurrentWeekButton(
+                                visible = state.selectedWeek != state.currentWeek,
+                                onClick = onToday
+                            )
+                        },
                         topBar = {
                             TimetableHeader(
                                 state = state,
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
                                 onSelectWeek = onSelectWeek,
-                                onToday = onToday,
                                 onRefresh = onRefresh,
                                 onSwitchAccount = onSwitchAccount,
                                 onAddAccount = onAddAccount
@@ -309,6 +321,10 @@ fun TimetableScreen(
             key(state.currentAccountId) {
                 GradesRoute(ownerId = state.currentAccountId, onBack = { showGrades = false })
             }
+        }
+
+        SlidePage(visible = showXgxt, onClose = { showXgxt = false }) {
+            XgxtRoute(onBack = { showXgxt = false })
         }
 
         // 设置页里操作完也会提示，snackbar 得跟着浮在上面
@@ -389,7 +405,6 @@ private fun TimetableHeader(
     state: TimetableUiState,
     onOpenDrawer: () -> Unit,
     onSelectWeek: (Int) -> Unit,
-    onToday: () -> Unit,
     onRefresh: () -> Unit,
     onSwitchAccount: (SavedAccount) -> Unit,
     onAddAccount: () -> Unit
@@ -492,17 +507,6 @@ private fun TimetableHeader(
                     modifier = Modifier.size(32.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下一周", Modifier.size(20.dp))
-                }
-            }
-
-            // 保留固定操作宽度，切入/离开本周时不挤动周次和两侧按钮。
-            if (!compactHeader) {
-                Box(Modifier.width(48.dp).height(44.dp), contentAlignment = Alignment.Center) {
-                    if (state.selectedWeek != state.currentWeek) {
-                        TextButton(onClick = onToday, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("今天", maxLines = 1, fontSize = 12.sp, color = colors.primary)
-                        }
-                    }
                 }
             }
 
@@ -635,19 +639,32 @@ private fun TimetableHeader(
                 }
             }
         }
-        // 小屏操作区高度固定，滑动停稳后显示按钮时不推移表头和网格。
-        if (compactHeader) {
-            Box(Modifier.fillMaxWidth().height(32.dp)) {
-                if (state.selectedWeek != state.currentWeek) {
-                    TextButton(
-                        onClick = onToday,
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).height(32.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-                    ) {
-                        Text("回到本周", fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
-                    }
-                }
-            }
+
+    }
+}
+
+/** 保持尺寸和组合稳定，显隐只改变绘制透明度，不反复挂载按钮或重排 Scaffold。 */
+@Composable
+private fun ReturnToCurrentWeekButton(visible: Boolean, onClick: () -> Unit) {
+    val alpha = if (visible) 1f else 0f
+    Surface(
+        onClick = onClick,
+        enabled = visible,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shadowElevation = 0.dp,
+        modifier = Modifier
+            .graphicsLayer { this.alpha = alpha }
+            .then(if (!visible) Modifier.clearAndSetSemantics {} else Modifier)
+    ) {
+        Row(
+            Modifier.height(48.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Default.DateRange, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text("回到本周", maxLines = 1, fontSize = 14.sp)
         }
     }
 }
@@ -727,21 +744,24 @@ private fun WeekPager(
         initialPage = (state.selectedWeek - 1).coerceIn(0, pageCount - 1)
     ) { pageCount }
 
-    // 滑动停稳 → 回写当前周，顶栏「第 X 周」跟着变。
-    // selectedWeek 必须经 rememberUpdatedState 读取：LaunchedEffect(pagerState) 只在首次组合时启动一次，
-    // 直接闭包捕获的话读到的永远是启动那一刻的旧周次，滑回原来那一周时会被判成「没变」而跳过，顶栏就不刷新。
+    // 用户滑动完成才回写周次；程序动画期间禁止旧页把目标周覆盖。
     val latestWeek = rememberUpdatedState(state.selectedWeek)
+    var programmaticScroll by remember { mutableStateOf(false) }
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }.collect { page ->
-            if (page + 1 != latestWeek.value) onSelectWeek(page + 1)
-        }
+        snapshotFlow { Triple(pagerState.settledPage, pagerState.isScrollInProgress, programmaticScroll) }
+            .collect { (page, scrolling, programmatic) ->
+                if (!scrolling && !programmatic && page == pagerState.currentPage &&
+                    page + 1 != latestWeek.value) onSelectWeek(page + 1)
+            }
     }
 
-    // 外部改周（点箭头、选周菜单、点「今天」）→ 带动画滚到那一页
     LaunchedEffect(state.selectedWeek, pageCount) {
         val target = (state.selectedWeek - 1).coerceIn(0, pageCount - 1)
-        if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
-            pagerState.animateScrollToPage(target)
+        if (pagerState.currentPage != target || pagerState.currentPageOffsetFraction != 0f) {
+            programmaticScroll = true
+            try {
+                pagerState.animateScrollToPage(target, animationSpec = tween(280, easing = FastOutSlowInEasing))
+            } finally { programmaticScroll = false }
         }
     }
 
@@ -862,11 +882,11 @@ private fun TimetableGrid(
                             )
                         }
 
-                        val dayCourses = state.courses.filter { it.dayOfWeek == day }
-                        val candidates = if (state.showOtherWeek) {
-                            dayCourses
-                        } else {
-                            dayCourses.filter { it.weeks.contains(week) }
+                        val primaryCourses = remember(state.courses, day, week, state.showOtherWeek) {
+                            val dayCourses = state.courses.filter { it.dayOfWeek == day }
+                            val candidates = if (state.showOtherWeek) dayCourses
+                                else dayCourses.filter { week in it.weeks }
+                            pickPrimaryCourses(candidates, week)
                         }
 
                         // 每一格都能点：这一层垫在课程卡下面，只有没课的地方点才生效，
@@ -884,7 +904,7 @@ private fun TimetableGrid(
 
                         // 同一时段挤了几门课也只画一门：一格塞两门会挤成竖排。
                         // 选谁：本周的优先；都不是本周就算之后要上的、周次最近的。
-                        pickPrimaryCourses(candidates, week).forEach { course ->
+                        primaryCourses.forEach { course ->
                             val top = SECTION_HEIGHT * (course.startSection - 1)
                             val cardHeight =
                                 SECTION_HEIGHT * (course.endSection - course.startSection + 1)

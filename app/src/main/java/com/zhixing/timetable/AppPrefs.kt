@@ -145,6 +145,18 @@ class AppPrefs(context: Context) {
         get() = sp.getString(KEY_PENDING_ALARM_CODES, "") ?: ""
         set(value) = sp.edit().putString(KEY_PENDING_ALARM_CODES, value).apply()
 
+    /* -------------------------------------------------------- 学工系统账号 */
+
+    /** 学工系统（xgxt）登录账号，默认是学号 */
+    var xgxtUsername: String
+        get() = sp.getString(KEY_XGXT_USERNAME, XGXT_DEFAULT_ACCOUNT) ?: XGXT_DEFAULT_ACCOUNT
+        set(value) = sp.edit().putString(KEY_XGXT_USERNAME, value).apply()
+
+    /** 学工系统密码。和教务密码不是一套（教务带 @ 前缀，学工不带） */
+    var xgxtPassword: String
+        get() = sp.getString(KEY_XGXT_PASSWORD, XGXT_DEFAULT_PASSWORD) ?: XGXT_DEFAULT_PASSWORD
+        set(value) = sp.edit().putString(KEY_XGXT_PASSWORD, value).apply()
+
     /* ------------------------------------------------------------ 多账号 */
 
     /** 已保存的账号，最近登录的排在前面 */
@@ -257,6 +269,14 @@ class AppPrefs(context: Context) {
         const val KEY_UPDATE_PROMPT_DATE = "update_prompt_date"
         const val KEY_REMINDER_ENABLED = "reminder_enabled"
         const val KEY_PENDING_ALARM_CODES = "pending_alarm_codes"
+        const val KEY_XGXT_USERNAME = "xgxt_username"
+        const val KEY_XGXT_PASSWORD = "xgxt_password"
+
+        /** 学工系统默认账号（本人学号） */
+        const val XGXT_DEFAULT_ACCOUNT = "25059040122"
+
+        /** 学工系统默认密码，和教务的 @841996097qQ 不同 */
+        const val XGXT_DEFAULT_PASSWORD = "841996097qQ"
         const val KEY_ACCOUNTS = "accounts_json"
     }
 }

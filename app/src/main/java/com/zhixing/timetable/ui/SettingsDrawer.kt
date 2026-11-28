@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,6 +57,7 @@ internal fun SettingsDrawer(
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenGrades: () -> Unit,
+    onOpenXgxt: () -> Unit,
     onLogout: () -> Unit,
     onCheckUpdate: () -> Unit
 ) {
@@ -168,6 +170,11 @@ internal fun SettingsDrawer(
                         .background(colors.surfaceVariant.copy(alpha = 0.3f))
                 ) {
                     DrawerAction("成绩查询", Icons.Default.DateRange, onClick = onOpenGrades)
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 46.dp, end = 12.dp),
+                        color = colors.outlineVariant.copy(alpha = 0.6f)
+                    )
+                    DrawerAction("学工系统", Icons.Default.Person, onClick = onOpenXgxt)
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 46.dp, end = 12.dp),
                         color = colors.outlineVariant.copy(alpha = 0.6f)
