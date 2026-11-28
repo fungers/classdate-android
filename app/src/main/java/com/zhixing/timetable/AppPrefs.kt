@@ -147,15 +147,27 @@ class AppPrefs(context: Context) {
 
     /* -------------------------------------------------------- 学工系统账号 */
 
-    /** 学工系统（xgxt）登录账号，默认是学号 */
+    /**
+     * 学工系统（xgxt）登录账号。
+     *
+     * 和教务账号是两套独立体系，互不通用，所以这里不预填任何默认值，
+     * 首次进入学工系统时由用户在页面里自己输入，登录成功后记住。
+     */
     var xgxtUsername: String
-        get() = sp.getString(KEY_XGXT_USERNAME, XGXT_DEFAULT_ACCOUNT) ?: XGXT_DEFAULT_ACCOUNT
+        get() = sp.getString(KEY_XGXT_USERNAME, "").orEmpty()
         set(value) = sp.edit().putString(KEY_XGXT_USERNAME, value).apply()
 
-    /** 学工系统密码。和教务密码不是一套（教务带 @ 前缀，学工不带） */
+    /** 学工系统密码，和教务密码不是一套 */
     var xgxtPassword: String
-        get() = sp.getString(KEY_XGXT_PASSWORD, XGXT_DEFAULT_PASSWORD) ?: XGXT_DEFAULT_PASSWORD
+        get() = sp.getString(KEY_XGXT_PASSWORD, "").orEmpty()
         set(value) = sp.edit().putString(KEY_XGXT_PASSWORD, value).apply()
+
+    val xgxtHasCredentials: Boolean
+        get() = xgxtUsername.isNotBlank() && xgxtPassword.isNotBlank()
+
+    fun clearXgxtCredentials() {
+        sp.edit().remove(KEY_XGXT_USERNAME).remove(KEY_XGXT_PASSWORD).apply()
+    }
 
     /* ------------------------------------------------------------ 多账号 */
 
@@ -271,12 +283,6 @@ class AppPrefs(context: Context) {
         const val KEY_PENDING_ALARM_CODES = "pending_alarm_codes"
         const val KEY_XGXT_USERNAME = "xgxt_username"
         const val KEY_XGXT_PASSWORD = "xgxt_password"
-
-        /** 学工系统默认账号（本人学号） */
-        const val XGXT_DEFAULT_ACCOUNT = "25059040122"
-
-        /** 学工系统默认密码，和教务的 @841996097qQ 不同 */
-        const val XGXT_DEFAULT_PASSWORD = "841996097qQ"
         const val KEY_ACCOUNTS = "accounts_json"
     }
 }

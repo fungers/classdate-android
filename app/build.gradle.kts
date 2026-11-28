@@ -21,8 +21,8 @@ android {
         applicationId = "com.zhixing.timetable"
         minSdk = 26
         targetSdk = 34
-        versionCode = 91
-        versionName = "1.0.89"
+        versionCode = 92
+        versionName = "1.0.90"
         vectorDrawables {
             useSupportLibrary = true
         }

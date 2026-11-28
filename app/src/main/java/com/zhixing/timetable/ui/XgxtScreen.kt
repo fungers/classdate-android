@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +26,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +46,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,6 +93,11 @@ internal fun XgxtRoute(onBack: () -> Unit) {
     var aidTasks by remember { mutableStateOf<List<XgAidTask>>(emptyList()) }
     var notices by remember { mutableStateOf<List<XgNotice>>(emptyList()) }
     var tab by remember { mutableStateOf(0) }
+
+    /** 学工账号和教务账号不通用，首次进来必须自己登录一次 */
+    var showLogin by remember { mutableStateOf(!app.prefs.xgxtHasCredentials) }
+    var loginBusy by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf<String?>(null) }
 
     fun loadBatch(batchId: String?) {
         scope.launch {
@@ -144,18 +155,60 @@ internal fun XgxtRoute(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) { refreshAll() }
+    /**
+     * 提交学工账号密码：先真登录一次验证，成功了再落盘记住，
+     * 避免把错误密码记进配置，下次进来又报同一个错。
+     */
+    fun submitLogin(account: String, pwd: String) {
+        if (account.isBlank() || pwd.isBlank()) {
+            loginError = "账号和密码都要填"
+            return
+        }
+        scope.launch {
+            loginBusy = true
+            loginError = null
+            try {
+                client.login(account.trim(), pwd)
+                app.prefs.xgxtUsername = account.trim()
+                app.prefs.xgxtPassword = pwd
+                showLogin = false
+                loginBusy = false
+                // showLogin 变回 false 后，上方的 LaunchedEffect 会重新挂载并拉数据
+            } catch (e: Exception) {
+                loginError = e.xgxtMessage()
+                loginBusy = false
+            }
+        }
+    }
+
+    fun openLoginForm() {
+        error = null
+        loginError = null
+        showLogin = true
+    }
+
+    // 表单收起（首次登录成功或换号成功）后自动拉一次数据
+    LaunchedEffect(showLogin) {
+        if (!showLogin && app.prefs.xgxtHasCredentials) refreshAll()
+    }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         XgxtTopBar(
-            loading = loading,
+            loading = loading && !showLogin,
             onBack = onBack,
-            onRefresh = { refreshAll() }
+            onRefresh = { refreshAll() },
+            onSwitchAccount = if (showLogin) null else ({ openLoginForm() })
         )
 
         when {
+            showLogin -> XgxtLoginForm(
+                initialAccount = app.prefs.xgxtUsername,
+                busy = loginBusy,
+                error = loginError,
+                onSubmit = { account, pwd -> submitLogin(account, pwd) }
+            )
             loading && person == null -> LoadingBlock("正在登录学工系统…")
-            error != null && person == null -> ErrorBlock(error!!) { refreshAll() }
+            error != null && person == null -> ErrorBlock(error!!, onRetry = { refreshAll() }, onSwitchAccount = { openLoginForm() })
             else -> {
                 val colors = MaterialTheme.colorScheme
                 LazyColumn(Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 16.dp)) {
@@ -247,7 +300,12 @@ private fun Exception.xgxtMessage(): String =
 /* ------------------------------------------------------------------ 顶部栏 */
 
 @Composable
-private fun XgxtTopBar(loading: Boolean, onBack: () -> Unit, onRefresh: () -> Unit) {
+private fun XgxtTopBar(
+    loading: Boolean,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onSwitchAccount: (() -> Unit)? = null
+) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
@@ -273,6 +331,11 @@ private fun XgxtTopBar(loading: Boolean, onBack: () -> Unit, onRefresh: () -> Un
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(10.dp))
         }
+        if (onSwitchAccount != null) {
+            TextButton(onClick = onSwitchAccount) {
+                Text("换号", fontSize = 12.sp, color = colors.onSurfaceVariant)
+            }
+        }
         IconButton(onClick = onRefresh, enabled = !loading) {
             Icon(
                 Icons.Default.Refresh,
@@ -281,6 +344,105 @@ private fun XgxtTopBar(loading: Boolean, onBack: () -> Unit, onRefresh: () -> Un
                 modifier = Modifier.size(20.dp)
             )
         }
+    }
+}
+
+/* ---------------------------------------------------------------- 登录表单 */
+
+/**
+ * 学工系统登录表单。只在首次进入（或主动换号）时出现，
+ * 登录成功后账号密码会记到本地，下次进页面直接拉数据。
+ */
+@Composable
+private fun XgxtLoginForm(
+    initialAccount: String,
+    busy: Boolean,
+    error: String?,
+    onSubmit: (String, String) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var account by remember { mutableStateOf(initialAccount) }
+    var pwd by remember { mutableStateOf("") }
+
+    Column(
+        Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 26.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            "登录学工系统",
+            fontSize = 19.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurface
+        )
+        Spacer(Modifier.height(7.dp))
+        Text(
+            "学工系统和课表（教务）是两套账号，需要单独登录一次",
+            fontSize = 11.5.sp,
+            lineHeight = 16.sp,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(24.dp))
+
+        OutlinedTextField(
+            value = account,
+            onValueChange = { account = it },
+            label = { Text("学号 / 账号", fontSize = 12.sp) },
+            singleLine = true,
+            enabled = !busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
+            shape = RoundedCornerShape(12.dp),
+            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = pwd,
+            onValueChange = { pwd = it },
+            label = { Text("密码", fontSize = 12.sp) },
+            singleLine = true,
+            enabled = !busy,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            shape = RoundedCornerShape(12.dp),
+            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (error != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                error,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                color = colors.error,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = { onSubmit(account, pwd) },
+            enabled = !busy,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(46.dp)
+        ) {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+            } else {
+                Text("登录", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "账号密码只存在本机，用来调学工系统的查询接口",
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = colors.onSurfaceVariant.copy(alpha = 0.75f),
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -597,7 +759,7 @@ private fun LoadingBlock(text: String) {
 }
 
 @Composable
-private fun ErrorBlock(message: String, onRetry: () -> Unit) {
+private fun ErrorBlock(message: String, onRetry: () -> Unit, onSwitchAccount: (() -> Unit)? = null) {
     Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
@@ -608,7 +770,12 @@ private fun ErrorBlock(message: String, onRetry: () -> Unit) {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
             Spacer(Modifier.height(10.dp))
-            TextButton(onClick = onRetry) { Text("重试") }
+            Row {
+                TextButton(onClick = onRetry) { Text("重试") }
+                if (onSwitchAccount != null) {
+                    TextButton(onClick = onSwitchAccount) { Text("换账号登录") }
+                }
+            }
         }
     }
 }
