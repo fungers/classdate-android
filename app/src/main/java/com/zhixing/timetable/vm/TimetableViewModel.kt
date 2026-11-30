@@ -18,7 +18,6 @@ import com.zhixing.timetable.util.ServerWindow
 import com.zhixing.timetable.network.UpdateInfo
 import com.zhixing.timetable.update.UpdateInstaller
 import com.zhixing.timetable.util.WeekUtils
-import com.zhixing.timetable.widget.TimetableWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,6 +92,8 @@ data class TimetableUiState(
     val currentAccountId: String = "",
     /** 正在添加新账号（显示登录页表单） */
     val addingAccount: Boolean = false,
+    /** 正在更新当前账号的教务密码 */
+    val passwordUpdateMode: Boolean = false,
     /** 正在登录的学号，用于在快捷账号卡片上显示进度 */
     val loggingAccountId: String? = null,
     // 远程更新
@@ -183,9 +184,15 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             accountId.flatMapLatest { id -> repo.observeCourses(id) }.collect { list ->
                 latestCourses = list
                 // 课表一变就重排上课提醒（切账号、刷新、改作息都会走到这）
-                ClassReminderScheduler.reschedule(app, prefs, list)
-                // 桌面卡片也跟着换内容
-                TimetableWidgetProvider.refresh(app)
+                // 先显示本地课表，提醒排程不阻塞首屏。
+                val owner = accountId.value
+                viewModelScope.launch(Dispatchers.IO) {
+                    synchronized(ClassReminderScheduler) {
+                        if (prefs.username.trim() == owner && latestCourses === list) {
+                            ClassReminderScheduler.reschedule(app, prefs, list)
+                        }
+                    }
+                }
                 val items = list.map { it.toItem() }
                 _state.update { state ->
                     val maxWeek = maxOf(
@@ -321,6 +328,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     /** 登录并同步课表 */
     fun login(username: String, password: String) {
         if (syncing) return
+        val updatingPassword = _state.value.passwordUpdateMode
         // 教务凌晨关服务器，登录同样受限，省得拿着账号密码反复试
         if (ServerWindow.isClosed()) {
             _state.update { it.copy(loginError = ServerWindow.CLOSED_MESSAGE) }
@@ -344,11 +352,16 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                     it.copy(
                         isLoggedIn = true,
                         addingAccount = false,
+                        passwordUpdateMode = false,
                         isRefreshing = false,
                         loggingAccountId = null,
                         currentAccountId = username.trim(),
                         savedAccounts = prefs.accounts(),
-                        message = "课表已同步，共 ${result.courses.size} 节课"
+                        message = if (updatingPassword) {
+                            "教务密码已更新，课表已同步"
+                        } else {
+                            "课表已同步，共 ${result.courses.size} 节课"
+                        }
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -388,6 +401,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             it.copy(
                 isLoggedIn = true,
                 addingAccount = false,
+                passwordUpdateMode = false,
                 studentName = account.name,
                 studentNo = account.studentId,
                 className = account.className,
@@ -407,11 +421,26 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** 打开登录页添加第二个账号（不退出当前账号） */
     fun startAddAccount() {
-        _state.update { it.copy(addingAccount = true, loginError = null) }
+        _state.update {
+            it.copy(addingAccount = true, passwordUpdateMode = false, loginError = null)
+        }
+    }
+
+    /** 验证并更新当前账号的教务密码，成功后继续同步课表 */
+    fun startPasswordUpdate() {
+        if (!_state.value.isLoggedIn || _state.value.currentAccountId.isBlank()) {
+            _state.update { it.copy(message = "请先登录教务账号") }
+            return
+        }
+        _state.update {
+            it.copy(addingAccount = true, passwordUpdateMode = true, loginError = null)
+        }
     }
 
     fun cancelAddAccount() {
-        _state.update { it.copy(addingAccount = false, loginError = null) }
+        _state.update {
+            it.copy(addingAccount = false, passwordUpdateMode = false, loginError = null)
+        }
     }
 
     /** 移除本机保存的账号（不影响当前登录态） */
@@ -494,7 +523,6 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         val millis = monday.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         prefs.semesterStart = millis
         val currentWeek = WeekUtils.weekOf(monday).coerceAtLeast(1)
-        TimetableWidgetProvider.refresh(app)
         _state.update {
             it.copy(
                 semesterStartMillis = millis,
@@ -536,7 +564,6 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         prefs.sectionTimes = valid
         // 作息时间改了，上课前 20 分钟的时间点也跟着变
         ClassReminderScheduler.reschedule(app, prefs, latestCourses)
-        TimetableWidgetProvider.refresh(app)
         _state.update { it.copy(sectionTimes = valid, message = "上课时间已更新") }
     }
 
@@ -589,6 +616,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             it.copy(
                 isLoggedIn = false,
                 addingAccount = false,
+                passwordUpdateMode = false,
                 currentAccountId = "",
                 courses = emptyList(),
                 studentName = "",

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +51,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** 顶栏和底部操作固定，中间信息可滚动，避免大字号或横屏时入口被挤出屏幕。 */
+internal fun settingsDrawerWidth(screenWidthDp: Int) =
+    (screenWidthDp * 0.86f).coerceAtMost(320f).dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsDrawer(
@@ -62,12 +66,12 @@ internal fun SettingsDrawer(
     onCheckUpdate: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val drawerWidth = (LocalConfiguration.current.screenWidthDp * 0.86f).coerceAtMost(320f).dp
+    val drawerWidth = settingsDrawerWidth(LocalConfiguration.current.screenWidthDp)
 
     ModalDrawerSheet(
         modifier = Modifier.width(drawerWidth),
         drawerContainerColor = colors.surface,
-        drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
+        drawerShape = RectangleShape
     ) {
         Column(Modifier.fillMaxHeight()) {
             Row(

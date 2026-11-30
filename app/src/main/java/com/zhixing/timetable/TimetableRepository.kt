@@ -39,7 +39,7 @@ class TimetableRepository(
     val syncUpdates = updates.asSharedFlow()
 
     /** 与手动同步串行；锁内重新检查日期和账号，避免前台/后台重复登录。 */
-    suspend fun syncAutomatically(allowStale: Boolean = false): String? = syncMutex.withLock {
+    suspend fun syncAutomatically(allowStale: Boolean = false, onCompleted: (com.zhixing.timetable.sync.SyncOutcome) -> Unit = {}): String? = syncMutex.withLock {
         val owner = prefs.username.trim()
         val password = prefs.password
         if (owner.isBlank() || password.isBlank()) return@withLock null
@@ -52,7 +52,7 @@ class TimetableRepository(
             if (dailyDue) prefs.markDailySyncAttempt(owner, DailySyncPolicy.dateKey(now))
             prefs.markAutoSyncAttempt(owner, now)
         }
-        syncLocked(owner, password, currentOnly = true)
+        syncLocked(owner, password, currentOnly = true, onCompleted = onCompleted)
         owner
     }
 
@@ -73,7 +73,7 @@ class TimetableRepository(
         syncLocked(username, password)
     }
 
-    private suspend fun syncLocked(username: String, password: String, currentOnly: Boolean = false): TimetableFetchResult {
+    private suspend fun syncLocked(username: String, password: String, currentOnly: Boolean = false, onCompleted: (com.zhixing.timetable.sync.SyncOutcome) -> Unit = {}): TimetableFetchResult {
         if (username.isBlank()) throw SyncException("请输入学号")
         if (password.isBlank()) throw SyncException("请输入密码")
 
@@ -104,6 +104,7 @@ class TimetableRepository(
             }
         }
         requireCurrent()
+        val hadBaseline = prefs.timetableBaselineSemester(username.trim()).isNotBlank()
         val changes = withContext(Dispatchers.IO) { saveCourses(result, username.trim()) }
         withContext(Dispatchers.Main.immediate) {
             requireCurrent()
@@ -112,6 +113,7 @@ class TimetableRepository(
             // 通知权限或系统通知异常不影响已成功的课表同步。
             runCatching { onTimetableChanged(username.trim(), changes) }
         }
+        onCompleted(com.zhixing.timetable.sync.SyncOutcome(changes.size, baseline = !hadBaseline))
         return result
     }
 

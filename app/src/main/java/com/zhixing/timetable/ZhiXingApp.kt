@@ -2,13 +2,14 @@ package com.zhixing.timetable
 
 import android.app.Application
 import com.zhixing.timetable.data.AppDatabase
-import com.zhixing.timetable.widget.TimetableWidgetProvider
 import java.io.File
 
 /**
  * 应用入口：集中持有配置、数据库与仓库单例。
  */
 class ZhiXingApp : Application() {
+
+    internal val dailyGradeSync by lazy { com.zhixing.timetable.sync.DailyGradeSync(this) }
 
     internal val dailySync by lazy { com.zhixing.timetable.sync.DailyTimetableSync(this) }
 
@@ -29,8 +30,6 @@ class ZhiXingApp : Application() {
         prefs.migrateSyncTimestamp()
         com.zhixing.timetable.sync.DailySyncScheduler.schedule(this)
         cleanupUpdatePackagesAfterUpgrade()
-        // 每次进程启动顺手重建桌面卡片：升级后不用等系统那半小时的定时刷新
-        runCatching { TimetableWidgetProvider.refresh(this) }
     }
 
     /**

@@ -1,0 +1,1337 @@
+{
+  "scope": "当前学生门户及其引用脚本中发现的端点；不代表全部端点可由学生调用。未实发任何提交/修改/审批/删除/权限授予请求。",
+  "endpoints": [
+    {
+      "path": "aid/project/student/batchPrint",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/aid/project/js/aid.project.task.student.list.js"
+      ]
+    },
+    {
+      "path": "aid/project/task/aidProjectTaskStudentListHandler",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "/ui/student/aid/project/js/aid.project.task.student.list.js"
+      ]
+    },
+    {
+      "path": "aid/project/task/aidTaskCheckPermission",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/aid/project/js/aid.project.task.student.list.js"
+      ]
+    },
+    {
+      "path": "diff/student/task/getBpmFlowModel",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/aid/project/js/aid.project.task.student.list.js"
+      ]
+    },
+    {
+      "path": "gxzysf/cqa/batch/getAllBatch",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "/ui/dev/gxzysf/quality/assess/js/student.score.person.list.js"
+      ]
+    },
+    {
+      "path": "gxzysf/cqa/student/person/exportStudentPersonScore",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/dev/gxzysf/quality/assess/js/student.score.person.list.js"
+      ]
+    },
+    {
+      "path": "gxzysf/cqa/student/person/studentScorePersonListHandler",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "/ui/dev/gxzysf/quality/assess/js/student.score.person.list.js"
+      ]
+    },
+    {
+      "path": "school/common/getSchoolBaseInfo",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/calendar/getCurrentSemesterId",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "school/core/calendar/getSemesterList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/campus/getCampusList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/classroom/classroomSelectHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/college/getCollegeList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/course/courseSelectListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/grade/getGradeList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/profession/getProfessionList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/score/system/getScoreSystemList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/squad/squadSelectListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/student/k12StudentSelectListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/student/org/select/studentOrgDefaultTreeHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "school/core/student/org/select/studentOrgGradeTreeHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "school/core/student/org/select/studentOrgParentDefaultTreeHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "school/core/student/org/select/studentOrgParentGradeTreeHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "school/core/student/studentSelectListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "school/core/teaching/org/getTeachingOrgList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "student/custom/config/getStudentCustomConfig",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "/ui/student/register/js/student.custom.common.js"
+      ]
+    },
+    {
+      "path": "student/custom/config/getStudentExpandConfigList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.main.edit.js"
+      ]
+    },
+    {
+      "path": "student/custom/page/getFilterOptionsBySelectSql",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.components.js"
+      ]
+    },
+    {
+      "path": "student/custom/page/studentCustomListComponentExportData",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.components.js"
+      ]
+    },
+    {
+      "path": "student/custom/page/studentCustomListComponentListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.components.js"
+      ]
+    },
+    {
+      "path": "student/custom/page/studentCustomListComponentRemoveList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.components.js"
+      ]
+    },
+    {
+      "path": "student/custom/page/studentCustomMainAllFileDownloadData",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.main.edit.js"
+      ]
+    },
+    {
+      "path": "student/custom/page/studentCustomMainEditFormHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.main.edit.js"
+      ]
+    },
+    {
+      "path": "student/custom/table/studentCustomTableFieldSelectListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.common.js"
+      ]
+    },
+    {
+      "path": "student/custom/table/studentCustomTableSelectListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.common.js"
+      ]
+    },
+    {
+      "path": "student/custom/view/getStudentCustomViewIdByViewCode",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.common.js"
+      ]
+    },
+    {
+      "path": "student/custom/view/getTableListByViewId",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.common.js"
+      ]
+    },
+    {
+      "path": "student/custom/view/getViewConfigById",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "/ui/student/register/js/student.custom.common.js",
+        "/ui/student/register/js/student.custom.components.js"
+      ]
+    },
+    {
+      "path": "student/custom/view/studentCustomViewSelectListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.common.js"
+      ]
+    },
+    {
+      "path": "student/register/setStudentPhoto",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/student/register/js/student.custom.main.edit.js"
+      ]
+    },
+    {
+      "path": "student/register/studentRegisterSelectListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/biz/model/getBizModelById",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/biz/model/js/biz.model.common.js"
+      ]
+    },
+    {
+      "path": "sys/biz/model/getBizModelData",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/adminForceRemoveHandround",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/alterReaderOpinion",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/approvalALL",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.personal.list.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/assign/assignListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.assign.common.js",
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/assign/removeAssign",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/assign/saveAssignOpinion",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.assign.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/batchApproval",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.personal.list.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/batchDeleteDeprecated",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/batchEndFlow",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/batchForwardAsync",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/batchRefuse",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.personal.list.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/common/getUserByElementIds",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/control/controlList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/flowBaseInfoEditHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/flowMain",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js",
+        "/ui/student/aid/project/js/aid.project.task.student.list.js",
+        "/ui/sys/bpm/js/bpm.flow.main.assign.common.js",
+        "/ui/sys/bpm/js/bpm.flow.main.common.js",
+        "/ui/sys/bpm/js/bpm.flow.personal.list.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/flowPersonalListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.personal.list.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/flowchart",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/forceRemoveHandround",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/getFlowSn",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/getPersonOpinions",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/handround/handroundListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/model/getFlowModelOptionByIds",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/permission/addFlowPermission",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js",
+        "/ui/student/aid/project/js/aid.project.task.student.list.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/personOpinionsEditFormHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/pressFlow",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/pressHandround",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/deleteTemporaryFlow",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/discardApprovalOpinion",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/discardAssignOpinion",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/discardHandroundOpinion",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/drawupFlow",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/getFlowAssignOpinions",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/getFlowAuditingByFlowId",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/getFlowCirculateOpinions",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/getFlowCirculateUser",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/getFlowDrawupData",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/getFlowLatestOpinionByFlowId",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/getFlowOpinionByFlowId",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/getFlowProcessData",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/getFlowProcessOpinions",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/getFlowTemporaryFlowData",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/getSendDingTalkMessageParam",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/processFlow",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.assign.common.js",
+        "/ui/sys/bpm/js/bpm.flow.main.common.js",
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/processListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/process/saveHandroundOperationData",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/reference/flowReferenceSelectListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/reference/getFlowList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/removeHandround",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/saveReaderOpinion",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/terminateBranch/getTerminateBranchOptions",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/flow/withdraw/getWithdrawableBranchOptions",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/form/formPrint",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/form/printFormByTemplate",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/bpm/js",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/common/biz/model/getBizModelData",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "sys/common/bpm/flow/model/flowModelSelectListHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/custom/form/customFormEdit",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/custom/form/customFormEditHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "sys/common/custom/form/downloadImportTemplate",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/detailErrorMessage",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/dev/getSettingsByViewCode",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/commonFileListView",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/commonFileView",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js",
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js",
+        "notice-view.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/downloadByFileId",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/downloadFile",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js",
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/downloadFiles",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js",
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/getFiles",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js",
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/getImageSize",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/htmlView",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/imgView",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js",
+        "/ui/common/js/form.js",
+        "/ui/common/js/tools.js",
+        "/ui/common/js/util/common.util.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js",
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/pdfView",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/removeFile",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/updateFileName",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/uploading",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/common/js/tools.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/uploadingFile",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/common/file/view/imgFilePreview",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/formula/formulaDefine",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/getCurrentUserData",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js",
+        "/ui/sys/bpm/js/bpm.flow.main.common.js"
+      ]
+    },
+    {
+      "path": "sys/common/getCurrentUserDepartment",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.main.js"
+      ]
+    },
+    {
+      "path": "sys/common/getEnableWaterMarkConfig",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/api/common.api.js"
+      ]
+    },
+    {
+      "path": "sys/common/getGuid",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/import/downloadImportTemplate",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/import/execImportByFileId",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/import/getImportResultByFileId",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/import/importErrorMsg",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/org/address/getPostsByPostIds",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/common/org/address/orgAddress",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/common/js/tools.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/common/orgAddress",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/common/pageoffice/excel/openPageOfficeFile",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/common/pageoffice/mob/excel/openPageOfficeFile",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/common/pageoffice/openPageOfficeFileById",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.form.ctrls.js"
+      ]
+    },
+    {
+      "path": "sys/common/portal/getDefaultThemeCode",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/api/common.api.js"
+      ]
+    },
+    {
+      "path": "sys/common/portal/getPersonalPortalThemeColorById",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/api/common.api.js"
+      ]
+    },
+    {
+      "path": "sys/common/portal/getPortalThemeBackgroundImageById",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/api/common.api.js"
+      ]
+    },
+    {
+      "path": "sys/common/progress/getFinishResult",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.flow.common.js"
+      ]
+    },
+    {
+      "path": "sys/common/progress/getProgress",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/selectBox",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/webOfficeCommonView",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "sys/common/webOfficeServer",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js"
+      ]
+    },
+    {
+      "path": "sys/common/webparts/editView",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/common/webparts/formHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/common/webparts/getDataDictOptions",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/common/webparts/getDataDictOptionsById",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js",
+        "/ui/common/js/tools.js",
+        "/ui/student/register/js/student.custom.components.js"
+      ]
+    },
+    {
+      "path": "sys/common/webparts/listHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js",
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/common/webparts/simpleView",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "/ui/sys/bpm/js/bpm.flow.main.js",
+        "/ui/sys/bpm/js/bpm.form.ctrls.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/data/source/getDataSourceSelectList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/form.js",
+        "form.js"
+      ]
+    },
+    {
+      "path": "sys/information/getInformation",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "notice-view.js"
+      ]
+    },
+    {
+      "path": "sys/information/informationEdit",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "notice-view.js"
+      ]
+    },
+    {
+      "path": "sys/information/read/rate/getReadNumberAndTotalRead",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "notice-view.js"
+      ]
+    },
+    {
+      "path": "sys/information/read/receipt/receiptFormView",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "notice-view.js"
+      ]
+    },
+    {
+      "path": "sys/information/read/receipt/saveReceiptData",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "notice-view.js"
+      ]
+    },
+    {
+      "path": "sys/message/getMessageTotal",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/message/messageList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/person/address/addressBookList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/person/center/personCenterIndex",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/person/information/personInformationEdit",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/person/password/changePasswordEdit",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/portal",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js",
+        "/ui/sys/bpm/js/bpm.flow.main.common.js",
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/portal/getPortalData",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/portal/getPortalTypeList",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/portal/menu/stats/report",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/components.js",
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/portal/nav/getAllChildMenus",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/portal/nav/getPortalNavMenus",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/portal/page",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/portal/portalAppCenterIndex",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "portal.js"
+      ]
+    },
+    {
+      "path": "sys/portal/portlet/getPortletView",
+      "evidence": "已实测读取成功",
+      "sources": [
+        "portal-portlet.js"
+      ]
+    },
+    {
+      "path": "sys/profile/bpm/flow/model/flowchartDesign",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.common.js"
+      ]
+    },
+    {
+      "path": "sys/profile/bpm/flow/node/flowModelEndNodeSettings",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.common.js"
+      ]
+    },
+    {
+      "path": "sys/profile/bpm/flow/node/flowModelNodeSettingsApprove",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.common.js"
+      ]
+    },
+    {
+      "path": "sys/profile/bpm/flow/node/flowModelNodeSettingsCondition",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.common.js"
+      ]
+    },
+    {
+      "path": "sys/profile/bpm/flow/node/flowModelNodeSettingsDrawup",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.common.js"
+      ]
+    },
+    {
+      "path": "sys/profile/bpm/flow/node/flowModelNodeSettingsHndround",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.common.js"
+      ]
+    },
+    {
+      "path": "sys/profile/bpm/form/bpmFormDesign",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/sys/bpm/js/bpm.common.js"
+      ]
+    },
+    {
+      "path": "sys/profile/bpm/type/bpmTypeTreeHandler",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/sn/rule/common/getRuleBeanAndSysSnNumber",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/sn/rule/common/saveRule",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    },
+    {
+      "path": "sys/sn/rule/common/snRuleCommonEdit",
+      "evidence": "仅前端源码发现，未实测权限和调用",
+      "sources": [
+        "/ui/common/js/tools.js"
+      ]
+    }
+  ]
+}

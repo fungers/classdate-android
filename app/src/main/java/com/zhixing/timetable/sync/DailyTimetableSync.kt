@@ -6,7 +6,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.zhixing.timetable.ZhiXingApp
 import com.zhixing.timetable.notification.ClassReminderScheduler
-import com.zhixing.timetable.widget.TimetableWidgetProvider
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -14,7 +13,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.zhixing.timetable.notification.DailySyncNotifier
 
 internal class DailyTimetableSync(private val app: ZhiXingApp) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -26,25 +28,48 @@ internal class DailyTimetableSync(private val app: ZhiXingApp) {
         }
     }
 
-    suspend fun updateIfDue(allowStale: Boolean = false) {
+    private val mutex = Mutex()
+    suspend fun updateIfDue(allowStale: Boolean = false) = mutex.withLock { updateLocked(allowStale) }
+
+    private suspend fun updateLocked(allowStale: Boolean) {
         val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return
         // 断网不消耗当天次数，等待网络恢复或下次打开。
         if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return
+        val ownerAtStart = app.prefs.username.trim()
+        val now = System.currentTimeMillis()
+        val dailyDue = DailySyncPolicy.isDue(now, app.prefs.dailySyncAttempt(ownerAtStart), app.prefs.lastSyncFor(ownerAtStart)) || app.dailyGradeSync.isDue()
+        var timetable: SyncOutcome? = null
+        var grades: SyncOutcome? = null
         try {
-            withTimeout(120_000L) {
-                val owner = app.repository.syncAutomatically(allowStale) ?: return@withTimeout
+            withTimeoutOrNull(120_000L) {
+                timetable = SyncOutcome(failed = true)
+                val owner = app.repository.syncAutomatically(allowStale) { timetable = it } ?: run { timetable = null; return@withTimeoutOrNull }
                 val courses = app.database.courseDao().getByOwner(owner)
                 if (app.prefs.username.trim() == owner) {
-                    TimetableWidgetProvider.refresh(app)
                     ClassReminderScheduler.reschedule(app, app.prefs, courses)
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // 静默失败保留缓存，次日再自动尝试；用户仍可随时手动刷新。
+            timetable = SyncOutcome(failed = true)
+        }
+        try {
+            if (app.dailyGradeSync.isDue()) {
+                grades = SyncOutcome(failed = true)
+                withTimeoutOrNull(120_000L) { grades = app.dailyGradeSync.updateIfDue() }
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { grades = SyncOutcome(failed = true) }
+        if (dailyDue && app.prefs.username.trim() == ownerAtStart && ownerAtStart.isNotBlank()) {
+            val summaries = app.getSharedPreferences("daily_sync_summary", android.content.Context.MODE_PRIVATE)
+            val date = DailySyncPolicy.dateKey(now)
+            if (summaries.getString(ownerAtStart, "") != date) {
+                runCatching { DailySyncNotifier.show(app, ownerAtStart, timetable, grades) }
+                summaries.edit().putString(ownerAtStart, date).apply()
+            }
         }
     }
 }
@@ -60,8 +85,9 @@ class DailySyncJobService : JobService() {
             finally {
                 if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive == true) {
                     val owner = app.prefs.username.trim()
-                    val waitingForNetwork = app.prefs.hasCredentials() && DailySyncPolicy.isDue(
-                        System.currentTimeMillis(), app.prefs.dailySyncAttempt(owner), app.prefs.lastSyncFor(owner))
+                    val waitingForNetwork = app.prefs.hasCredentials() && (DailySyncPolicy.isDue(
+                        System.currentTimeMillis(), app.prefs.dailySyncAttempt(owner), app.prefs.lastSyncFor(owner)) ||
+                        app.dailyGradeSync.isDue())
                     jobFinished(params, waitingForNetwork)
                     if (!waitingForNetwork) DailySyncScheduler.schedule(app)
                 }

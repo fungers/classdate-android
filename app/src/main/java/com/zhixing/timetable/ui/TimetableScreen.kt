@@ -30,7 +30,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.pager.HorizontalPager
@@ -116,7 +118,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.launch
 
 private val TIME_COLUMN_WIDTH = 38.dp
-private val SECTION_HEIGHT = 62.dp
+private val MIN_SECTION_HEIGHT = 56.dp
 
 /**
  * 课表主页：顶部日期与周次 + 网格课表 + 侧边设置抽屉。
@@ -130,6 +132,7 @@ fun TimetableScreen(
     onRefresh: () -> Unit,
     onSwitchAccount: (SavedAccount) -> Unit,
     onAddAccount: () -> Unit,
+    onUpdatePassword: () -> Unit,
     onSetSemesterStart: (LocalDate) -> Unit,
     onClearCache: () -> Unit,
     onLogout: () -> Unit,
@@ -160,6 +163,20 @@ fun TimetableScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showGrades by remember { mutableStateOf(false) }
     var showXgxt by remember { mutableStateOf(false) }
+    val drawerWidthPx = with(LocalDensity.current) {
+        settingsDrawerWidth(LocalConfiguration.current.screenWidthDp).toPx()
+    }
+    val sidePageTransition = updateTransition(
+        targetState = showGrades || showXgxt,
+        label = "首页侧滑页"
+    )
+    val sidePageProgress by sidePageTransition.animateFloat(
+        transitionSpec = {
+            if (targetState) tween(300, easing = FastOutSlowInEasing)
+            else tween(240, easing = FastOutSlowInEasing)
+        },
+        label = "课表主界面平移"
+    ) { open -> if (open) 1f else 0f }
     // 0 = 课表页，1 = 设置页全屏。系统侧滑返回时这个值直接跟着手指走，
     // 所以设置页是「跟手」退出的，不是播一段固定动画。
     val settingsProgress = remember { Animatable(0f) }
@@ -174,13 +191,14 @@ fun TimetableScreen(
         }
     }
 
-    fun closeSettings() {
+    fun closeSettings(afterClose: (() -> Unit)? = null) {
         scope.launch {
             settingsProgress.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(220, easing = FastOutSlowInEasing)
             )
             showSettings = false
+            afterClose?.invoke()
         }
     }
 
@@ -198,38 +216,45 @@ fun TimetableScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // 课表页常驻在最底下：设置页盖在上面，侧滑返回时它会跟着手指从左边回位。
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val p = settingsProgress.value
-                    translationX = -size.width * 0.22f * p
-                    alpha = 1f - 0.6f * p
-                }
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            scrimColor = Color.Transparent,
+            drawerContent = {
+                SettingsDrawer(
+                    state = state,
+                    onClose = { scope.launch { drawerState.close() } },
+                    onOpenSettings = {
+                        openSettings()
+                    },
+                    onOpenGrades = {
+                        showGrades = true
+                    },
+                    onOpenXgxt = {
+                        showXgxt = true
+                    },
+                    onLogout = onLogout,
+                    onCheckUpdate = onCheckUpdate
+                )
+            }
         ) {
-            ModalNavigationDrawer(
-                drawerState = drawerState,
-                drawerContent = {
-                    SettingsDrawer(
-                        state = state,
-                        onClose = { scope.launch { drawerState.close() } },
-                        onOpenSettings = {
-                            scope.launch { drawerState.close() }
-                            openSettings()
-                        },
-                        onOpenGrades = {
-                            scope.launch { drawerState.close() }
-                            showGrades = true
-                        },
-                        onOpenXgxt = {
-                            scope.launch { drawerState.close() }
-                            showXgxt = true
-                        },
-                        onLogout = onLogout,
-                        onCheckUpdate = onCheckUpdate
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val drawerOffset = drawerState.currentOffset
+                        val liveDrawerProgress = if (drawerOffset.isNaN()) {
+                            0f
+                        } else {
+                            ((drawerWidthPx + drawerOffset) / drawerWidthPx.coerceAtLeast(1f))
+                                .coerceIn(0f, 1f)
+                        }
+                        val p = maxOf(
+                            liveDrawerProgress,
+                            sidePageProgress,
+                            settingsProgress.value
+                        )
+                        translationX = drawerWidthPx * p
+                    }
             ) {
                     Scaffold(
                         containerColor = MaterialTheme.colorScheme.background,
@@ -259,7 +284,6 @@ fun TimetableScreen(
                                 WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
                             )
                             .padding(innerPadding)
-                            .navigationBarsPadding()
                     ) {
                         if (state.courses.isEmpty()) {
                             EmptyTimetable(state, onRefresh)
@@ -310,6 +334,9 @@ fun TimetableScreen(
                     onFontScaleChange = onFontScaleChange,
                     onReminderChange = onReminderChange,
                     onTestNotification = onTestNotification,
+                    onUpdatePassword = {
+                        closeSettings(afterClose = onUpdatePassword)
+                    },
                     onClearCache = onClearCache,
                     onCheckUpdate = onCheckUpdate,
                     onLogout = onLogout
@@ -799,15 +826,23 @@ private fun TimetableGrid(
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, 1.0f)
     ) {
-        Column(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .background(colors.surface)
+        ) {
+            val sectionHeight = maxOf(
+                MIN_SECTION_HEIGHT,
+                maxHeight / WeekUtils.TOTAL_SECTIONS
+            )
+        Column(
+            Modifier
+                .fillMaxWidth()
                 .edgeBounce().verticalScroll(scrollState)
         ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val dayWidth: Dp = (maxWidth - TIME_COLUMN_WIDTH) / days.size
-            val totalHeight = SECTION_HEIGHT * WeekUtils.TOTAL_SECTIONS
+            val totalHeight = sectionHeight * WeekUtils.TOTAL_SECTIONS
 
             Row(Modifier.fillMaxWidth().height(totalHeight)) {
                 // 左侧节次列（行高必须严格等于 SECTION_HEIGHT，否则累加起来会把最后一节顶出去）
@@ -815,7 +850,7 @@ private fun TimetableGrid(
                     for (index in 0 until WeekUtils.TOTAL_SECTIONS) {
                         Box(
                             Modifier
-                                .height(SECTION_HEIGHT)
+                                .height(sectionHeight)
                                 .fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
@@ -876,7 +911,7 @@ private fun TimetableGrid(
                             Box(
                                 Modifier
                                     .fillMaxWidth()
-                                    .offset(y = SECTION_HEIGHT * index)
+                                    .offset(y = sectionHeight * index)
                                     .height(0.6.dp)
                                     .background(colors.outlineVariant.copy(alpha = 0.28f))
                             )
@@ -896,7 +931,7 @@ private fun TimetableGrid(
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
-                                        .height(SECTION_HEIGHT)
+                                        .height(sectionHeight)
                                         .clickable { onEmptyClick(day, sectionIndex) }
                                 )
                             }
@@ -905,14 +940,14 @@ private fun TimetableGrid(
                         // 同一时段挤了几门课也只画一门：一格塞两门会挤成竖排。
                         // 选谁：本周的优先；都不是本周就算之后要上的、周次最近的。
                         primaryCourses.forEach { course ->
-                            val top = SECTION_HEIGHT * (course.startSection - 1)
+                            val top = sectionHeight * (course.startSection - 1)
                             val cardHeight =
-                                SECTION_HEIGHT * (course.endSection - course.startSection + 1)
+                                sectionHeight * (course.endSection - course.startSection + 1)
                             Box(
                                 Modifier
                                     .offset(y = top)
                                     .width(dayWidth)
-                                    .height(cardHeight)
+                                .height(cardHeight)
                                     .padding(horizontal = 2.dp, vertical = 2.dp)
                             ) {
                                 CourseCard(
@@ -927,8 +962,8 @@ private fun TimetableGrid(
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
-    }
+        }
+        }
     }
 }
 

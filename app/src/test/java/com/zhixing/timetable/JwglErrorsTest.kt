@@ -21,4 +21,9 @@ class JwglErrorsTest {
  @Test fun timeoutDoesNotBlamePassword() {
   assertEquals("教务系统响应超时，请稍后再试",JwglErrors.message(SocketTimeoutException("private")))
  }
+ @Test fun credentialRejectionPointsToInAppPasswordUpdate() {
+  val message = JwglErrors.credentialRejected()
+  assertTrue(message.contains("可能是学校已更新密码"))
+  assertTrue(message.contains("更新教务密码"))
+ }
 }

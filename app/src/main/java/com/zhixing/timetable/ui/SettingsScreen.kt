@@ -10,7 +10,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -81,8 +80,6 @@ import com.zhixing.timetable.notification.ClassReminder
 import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.SectionTimes
 import com.zhixing.timetable.vm.TimetableUiState
-import com.zhixing.timetable.widget.TimetableWidgetProvider
-import com.zhixing.timetable.widget.TimetableWidgetSmallProvider
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -107,6 +104,7 @@ fun SettingsScreen(
     onFontScaleChange: (Float) -> Unit,
     onReminderChange: (Boolean) -> Unit,
     onTestNotification: () -> Unit,
+    onUpdatePassword: () -> Unit,
     onClearCache: () -> Unit,
     onCheckUpdate: () -> Unit,
     onLogout: () -> Unit,
@@ -335,28 +333,12 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(16.dp))
 
-                    SectionLabel("桌面卡片")
+                    SectionLabel("教务账号")
                     SettingsCard {
                         NavRow(
-                            title = "添加 4x2 长条卡片",
-                            onClick = {
-                                pinWidget(
-                                    context,
-                                    TimetableWidgetProvider::class.java,
-                                    "今日课程卡片 · 4x2"
-                                )
-                            }
-                        )
-                        ItemDivider()
-                        NavRow(
-                            title = "添加 2x2 小方块",
-                            onClick = {
-                                pinWidget(
-                                    context,
-                                    TimetableWidgetSmallProvider::class.java,
-                                    "今日课程卡片 · 2x2"
-                                )
-                            },
+                            title = "更新教务密码",
+                            subtitle = "学校要求修改密码后，在这里重新验证并保存",
+                            onClick = onUpdatePassword,
                             showDivider = false
                         )
                     }
@@ -699,29 +681,6 @@ private fun FontScaleRow(selected: Float, onSelect: (Float) -> Unit) {
             }
         }
     }
-}
-
-/**
- * 一键把桌面卡片钉到主屏幕：系统会弹「添加到主屏幕」的确认框，比在小组件列表里翻半天快。
- * 桌面不支持（少数第三方 Launcher）就提示去列表里手动加。
- */
-private fun pinWidget(context: Context, providerClass: Class<*>, label: String) {
-    val manager = AppWidgetManager.getInstance(context)
-    if (!manager.isRequestPinAppWidgetSupported) {
-        Toast.makeText(
-            context,
-            "这个桌面不支持一键添加，长按桌面空白处，从小组件列表里选「$label」",
-            Toast.LENGTH_LONG
-        ).show()
-        return
-    }
-    val provider = ComponentName(context, providerClass)
-    val requested = manager.requestPinAppWidget(provider, null, null)
-    Toast.makeText(
-        context,
-        if (requested) "在弹窗里点「添加」，卡片就上桌面了" else "没弹出来，长按桌面空白处手动加一下吧",
-        Toast.LENGTH_SHORT
-    ).show()
 }
 
 /* ---------------------------------------------------------------- 关于页 */

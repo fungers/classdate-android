@@ -21,9 +21,9 @@ class TimetableParserTest {
         val result = TimetableParser.parseJson(sampleJson())
 
         // 学生信息
-        assertEquals("冯仁海", result.studentName)
-        assertEquals("25059040122", result.studentNo)
-        assertEquals("25中本信管1班", result.className)
+        assertEquals("测试学生", result.studentName)
+        assertEquals("25000000000", result.studentNo)
+        assertEquals("测试班级", result.className)
         assertEquals("2026-2027 第1学期", result.semesterName)
 
         // 课程数量：教务返回 21 条，全部有效
@@ -34,7 +34,7 @@ class TimetableParserTest {
             it.name == "大学英语Ⅲ" && it.dayOfWeek == 1 && it.startSection == 1
         }
         assertEquals(3, english.endSection)
-        assertEquals("张宏明", english.teacher)
+        assertEquals("测试教师", english.teacher)
         assertEquals("(罗文)2教105", english.room)
         assertEquals("第8周", english.weeksRaw)
     }

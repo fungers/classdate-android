@@ -20,7 +20,10 @@ internal object DailySyncScheduler {
         val owner = app.prefs.username.trim()
         if (!app.prefs.hasCredentials()) { scheduler.cancel(JOB_ID); return }
         val now = System.currentTimeMillis()
-        val target = DailySyncPolicy.nextRun(now, app.prefs.dailySyncAttempt(owner), app.prefs.lastSyncFor(owner))
+        val gradeAttempt = app.getSharedPreferences("grade_sync", Context.MODE_PRIVATE).getString(owner, "").orEmpty()
+        val target = minOf(
+            DailySyncPolicy.nextRun(now, app.prefs.dailySyncAttempt(owner), app.prefs.lastSyncFor(owner)),
+            DailySyncPolicy.nextRun(now, gradeAttempt, 0L))
         // 进程被任务唤起时，不替换正在分发的同一个任务。
         if (!force && scheduler.getPendingJob(JOB_ID)?.extras?.getLong(TARGET) == target) return
         scheduler.schedule(JobInfo.Builder(JOB_ID, ComponentName(context, DailySyncJobService::class.java))

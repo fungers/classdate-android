@@ -63,9 +63,15 @@ class ClassReminderReceiver : BroadcastReceiver() {
                     refreshAlarms(context, app)
                     return
                 }
-                repostCapsule(context, session, now)
-                ClassReminderScheduler.continueSession(context, session, now)
-                ClassLiveService.start(context)
+                // 服务健康时，分钟更新由服务负责；闹钟只作为冻结/回收后的备援。
+                if (ClassLiveService.isHealthy() &&
+                    context.getSystemService(NotificationManager::class.java)?.activeNotifications?.any { it.id == session.id } == true) {
+                    ClassReminderScheduler.continueSession(context, session, now)
+                } else {
+                    ClassReminderScheduler.continueSession(context, session, now)
+                    repostCapsule(context, session, now)
+                    ClassLiveService.start(context)
+                }
             }
 
             ClassReminderScheduler.ACTION_DAILY_REFRESH,

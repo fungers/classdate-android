@@ -158,12 +158,15 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit().putString(KEY_XGXT_USERNAME, value).apply()
 
     /** 学工系统密码，和教务密码不是一套 */
-    var xgxtPassword: String
+    val xgxtPassword: String
         get() = sp.getString(KEY_XGXT_PASSWORD, "").orEmpty()
-        set(value) = sp.edit().putString(KEY_XGXT_PASSWORD, value).apply()
 
     val xgxtHasCredentials: Boolean
         get() = xgxtUsername.isNotBlank() && xgxtPassword.isNotBlank()
+
+    fun saveXgxtCredentials(username: String, password: String) {
+        sp.edit().putString(KEY_XGXT_USERNAME, username).putString(KEY_XGXT_PASSWORD, password).apply()
+    }
 
     fun clearXgxtCredentials() {
         sp.edit().remove(KEY_XGXT_USERNAME).remove(KEY_XGXT_PASSWORD).apply()

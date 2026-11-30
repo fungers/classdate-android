@@ -44,6 +44,12 @@ class MemoryCookieJar : CookieJar {
     fun clear() {
         cookieStore.clear()
     }
+
+    @Synchronized
+    fun snapshot(): List<Cookie> {
+        val now = System.currentTimeMillis()
+        return cookieStore.values.filter { it.expiresAt > now }
+    }
 }
 
 /**
@@ -134,8 +140,16 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
 
             val finalUrl = resp.request.url.toString()
             val tips = Jsoup.parse(body).selectFirst("#tips")?.text()?.trim()
-            if (body.contains("用户名或密码不正确") || body.contains("密码不正确")) {
-                throw JwglException(tips?.takeIf { it.isNotBlank() } ?: "账号或密码不正确")
+            val credentialRejected = listOf(
+                "用户名或密码不正确",
+                "用户名或密码错误",
+                "账号或密码错误",
+                "用户不存在或密码错误",
+                "密码不正确",
+                "密码错误"
+            ).any(body::contains)
+            if (credentialRejected) {
+                throw JwglException(JwglErrors.credentialRejected())
             }
             if (body.contains("id=\"csrftoken\"") && body.contains("login_slogin")) {
                 throw JwglException(tips?.takeIf { it.isNotBlank() } ?: "登录失败，请稍后重试")

@@ -6,6 +6,9 @@ import java.net.UnknownHostException
 
 /** 只输出状态码和固定原因，不把服务器HTML、地址或堆栈直接展示给用户。 */
 object JwglErrors {
+    fun credentialRejected(): String =
+        "教务系统登录失败，可能是学校已更新密码。请到“设置 → 教务账号 → 更新教务密码”重新验证"
+
     fun http(code: Int): String {
         val reason = when (code) {
             500 -> "内部错误"

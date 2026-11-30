@@ -61,10 +61,13 @@ fun LoginScreen(
     onClearError: () -> Unit,
     onCancel: (() -> Unit)? = null
 ) {
-    var username by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    var showForm by rememberSaveable { mutableStateOf(false) }
+    val passwordUpdateMode = state.passwordUpdateMode
+    var username by rememberSaveable(passwordUpdateMode, state.studentNo) {
+        mutableStateOf(if (passwordUpdateMode) state.studentNo else "")
+    }
+    var password by rememberSaveable(passwordUpdateMode, state.studentNo) { mutableStateOf("") }
+    var passwordVisible by rememberSaveable(passwordUpdateMode) { mutableStateOf(false) }
+    var showForm by rememberSaveable(passwordUpdateMode) { mutableStateOf(passwordUpdateMode) }
 
     val colors = MaterialTheme.colorScheme
     val accounts = if (onCancel != null) emptyList() else state.savedAccounts
@@ -122,14 +125,22 @@ fun LoginScreen(
 
             Spacer(Modifier.height(18.dp))
             Text(
-                text = if (onCancel != null) "添加账号" else "智行课程表",
+                text = when {
+                    passwordUpdateMode -> "更新教务密码"
+                    onCancel != null -> "添加账号"
+                    else -> "智行课程表"
+                },
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.onBackground
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "广西职业师范学院 · 教务课表同步",
+                text = if (passwordUpdateMode) {
+                    "验证新密码后重新同步当前账号课表"
+                } else {
+                    "广西职业师范学院 · 教务课表同步"
+                },
                 fontSize = 12.sp,
                 color = colors.onSurfaceVariant
             )
@@ -224,14 +235,22 @@ fun LoginScreen(
                 ) {
                     Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp)) {
                         Text(
-                            text = if (accounts.isEmpty()) "登录教务系统" else "添加并登录新账号",
+                            text = when {
+                                passwordUpdateMode -> "更新当前账号密码"
+                                accounts.isEmpty() -> "登录教务系统"
+                                else -> "添加并登录新账号"
+                            },
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "使用教务系统的学号与密码登录",
+                            text = if (passwordUpdateMode) {
+                                "验证成功后，新密码会覆盖本机保存的旧密码"
+                            } else {
+                                "使用教务系统的学号与密码登录"
+                            },
                             fontSize = 11.sp,
                             color = colors.onSurfaceVariant
                         )
@@ -248,6 +267,7 @@ fun LoginScreen(
                             label = { Text("学号") },
                             placeholder = { Text("请输入学号") },
                             singleLine = true,
+                            enabled = !busy && !passwordUpdateMode,
                             shape = RoundedCornerShape(12.dp),
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                 keyboardType = KeyboardType.Number,
@@ -264,8 +284,10 @@ fun LoginScreen(
                                 onClearError()
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("密码") },
-                            placeholder = { Text("请输入密码") },
+                            label = { Text(if (passwordUpdateMode) "新密码" else "密码") },
+                            placeholder = {
+                                Text(if (passwordUpdateMode) "请输入修改后的新密码" else "请输入密码")
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             visualTransformation = if (passwordVisible) {
@@ -328,10 +350,13 @@ fun LoginScreen(
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Text("正在登录…", fontSize = 15.sp)
+                                Text(
+                                    if (passwordUpdateMode) "正在验证…" else "正在登录…",
+                                    fontSize = 15.sp
+                                )
                             } else {
                                 Text(
-                                    text = "登录并同步课表",
+                                    text = if (passwordUpdateMode) "验证并保存密码" else "登录并同步课表",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -340,7 +365,11 @@ fun LoginScreen(
 
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            text = "账号密码仅保存在本机，不会上传到任何服务器",
+                            text = if (passwordUpdateMode) {
+                                "密码只更新到本机，验证时会直接提交给学校教务系统"
+                            } else {
+                                "账号密码仅保存在本机，不会上传到任何服务器"
+                            },
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center,
                             fontSize = 10.5.sp,

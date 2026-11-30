@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
                             onRefresh = { viewModel.refresh() },
                             onSwitchAccount = viewModel::switchAccount,
                             onAddAccount = viewModel::startAddAccount,
+                            onUpdatePassword = viewModel::startPasswordUpdate,
                             onSetSemesterStart = viewModel::setSemesterStart,
                             onClearCache = viewModel::clearCache,
                             onLogout = viewModel::logout,

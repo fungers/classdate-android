@@ -4,7 +4,6 @@ import com.zhixing.timetable.data.CourseEntity
 import com.zhixing.timetable.notification.ReminderTiming
 import com.zhixing.timetable.util.CourseTimeRules
 import com.zhixing.timetable.util.SectionTimes
-import com.zhixing.timetable.widget.WidgetSupport
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.*
@@ -58,10 +57,6 @@ class CourseTimeRulesTest {
             ReminderTiming.courseWindow(date, course(), SectionTimes.DEFAULT))
     }
 
-    @Test fun widgetUsesSameCustomTimesAsReminder() {
-        assertEquals("09:15 - 10:45", WidgetSupport.timeRange(course("09:15", "10:45"), SectionTimes.DEFAULT))
-        assertEquals("09:40 - 11:10", WidgetSupport.timeRange(course(), SectionTimes.DEFAULT))
-    }
 
     @Test fun customTimeDoesNotModifyOtherCourses() {
         val ordinary = course()

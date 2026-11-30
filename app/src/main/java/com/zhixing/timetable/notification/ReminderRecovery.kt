@@ -46,10 +46,12 @@ internal object ReminderRecovery {
         val app = context.applicationContext as ZhiXingApp
         val owner = app.prefs.username.trim()
         val courses = if (owner.isEmpty()) emptyList() else app.database.courseDao().getByOwner(owner)
-        // DAO 读取期间切换账号或关闭提醒，必须以主线程最新状态为准。
-        withContext(Dispatchers.Main.immediate) {
-            if (app.prefs.username.trim() == owner) {
-                ClassReminderScheduler.reschedule(app, app.prefs, courses, alertId)
+        // 数据库读取后再次核对账号，排程在后台串行执行。
+        withContext(Dispatchers.IO) {
+            synchronized(ClassReminderScheduler) {
+                if (app.prefs.username.trim() == owner) {
+                    ClassReminderScheduler.reschedule(app, app.prefs, courses, alertId)
+                }
             }
         }
     }
