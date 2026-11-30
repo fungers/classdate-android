@@ -6,6 +6,7 @@
 - 当前版本 **1.1.5**（versionCode 107）
 - 最低 Android 8.0（API 26）；`compileSdk 36` / `targetSdk 34`
 - 下载：[Releases](https://github.com/Fungers/fungers-kecheng/releases) 里每个版本都带 APK，直接覆盖安装即可
+- 开发交接：[安卓 app 开发提示词](安卓app开发提示词.md)
 
 ![课表首页](docs/previews/1.0.66-home-light.png)
 
