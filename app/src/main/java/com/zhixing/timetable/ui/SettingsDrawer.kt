@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,8 +47,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhixing.timetable.BuildConfig
+import com.zhixing.timetable.util.SchoolCalendars
 import com.zhixing.timetable.vm.TimetableUiState
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -63,6 +66,7 @@ internal fun SettingsDrawer(
     onOpenSettings: () -> Unit,
     onOpenGrades: () -> Unit,
     onOpenXgxt: () -> Unit,
+    onOpenCalendar: () -> Unit,
     onOpenUpdates: () -> Unit,
     onLogout: () -> Unit,
     onCheckUpdate: () -> Unit
@@ -70,6 +74,11 @@ internal fun SettingsDrawer(
     val colors = MaterialTheme.colorScheme
     val drawerWidth = settingsDrawerWidth(LocalConfiguration.current.screenWidthDp)
     val latestUpdate = state.updateRecords.firstOrNull()
+    val today = LocalDate.now()
+    val calendarStatus = SchoolCalendars.forDate(today).let { year ->
+        val week = year.weekOf(today)
+        if (week != null) "${year.label} 学年 · 第 $week 周" else "${year.label} 学年 · 假期"
+    }
     val updateStatus = latestUpdate?.let { record ->
         val time = DateTimeFormatter.ofPattern("M/d HH:mm")
             .format(Instant.ofEpochMilli(record.at).atZone(ZoneId.systemDefault()))
@@ -181,12 +190,22 @@ internal fun SettingsDrawer(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(colors.surfaceVariant.copy(alpha = 0.3f))
                 ) {
-                    DrawerAction("成绩查询", Icons.Default.DateRange, onClick = onOpenGrades)
+                    DrawerAction("成绩查询", Icons.Default.Star, onClick = onOpenGrades)
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 46.dp, end = 12.dp),
                         color = colors.outlineVariant.copy(alpha = 0.6f)
                     )
                     DrawerAction("学工系统", Icons.Default.Person, onClick = onOpenXgxt)
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 46.dp, end = 12.dp),
+                        color = colors.outlineVariant.copy(alpha = 0.6f)
+                    )
+                    DrawerAction(
+                        title = "校历",
+                        icon = Icons.Default.DateRange,
+                        status = calendarStatus,
+                        onClick = onOpenCalendar
+                    )
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 46.dp, end = 12.dp),
                         color = colors.outlineVariant.copy(alpha = 0.6f)

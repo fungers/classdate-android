@@ -168,12 +168,13 @@ fun TimetableScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showGrades by remember { mutableStateOf(false) }
     var showXgxt by remember { mutableStateOf(false) }
+    var showCalendar by remember { mutableStateOf(false) }
     var showUpdates by remember { mutableStateOf(false) }
     val drawerWidthPx = with(LocalDensity.current) {
         settingsDrawerWidth(LocalConfiguration.current.screenWidthDp).toPx()
     }
     val sidePageTransition = updateTransition(
-        targetState = showGrades || showXgxt || showUpdates,
+        targetState = showGrades || showXgxt || showCalendar || showUpdates,
         label = "首页侧滑页"
     )
     val sidePageProgress by sidePageTransition.animateFloat(
@@ -249,6 +250,9 @@ fun TimetableScreen(
                     },
                     onOpenXgxt = {
                         showXgxt = true
+                    },
+                    onOpenCalendar = {
+                        showCalendar = true
                     },
                     onOpenUpdates = {
                         showUpdates = true
@@ -377,6 +381,10 @@ fun TimetableScreen(
 
         SlidePage(visible = showXgxt, onClose = { showXgxt = false }) {
             XgxtRoute(onBack = { showXgxt = false })
+        }
+
+        SlidePage(visible = showCalendar, onClose = { showCalendar = false }) {
+            SchoolCalendarScreen(onBack = { showCalendar = false })
         }
 
         SlidePage(visible = showUpdates, onClose = { showUpdates = false }) {
