@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -62,11 +63,18 @@ internal fun SettingsDrawer(
     onOpenSettings: () -> Unit,
     onOpenGrades: () -> Unit,
     onOpenXgxt: () -> Unit,
+    onOpenUpdates: () -> Unit,
     onLogout: () -> Unit,
     onCheckUpdate: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val drawerWidth = settingsDrawerWidth(LocalConfiguration.current.screenWidthDp)
+    val latestUpdate = state.updateRecords.firstOrNull()
+    val updateStatus = latestUpdate?.let { record ->
+        val time = DateTimeFormatter.ofPattern("M/d HH:mm")
+            .format(Instant.ofEpochMilli(record.at).atZone(ZoneId.systemDefault()))
+        "最近 $time · ${record.items.size} 项变更"
+    } ?: "还没有记录"
 
     ModalDrawerSheet(
         modifier = Modifier.width(drawerWidth),
@@ -179,6 +187,16 @@ internal fun SettingsDrawer(
                         color = colors.outlineVariant.copy(alpha = 0.6f)
                     )
                     DrawerAction("学工系统", Icons.Default.Person, onClick = onOpenXgxt)
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 46.dp, end = 12.dp),
+                        color = colors.outlineVariant.copy(alpha = 0.6f)
+                    )
+                    DrawerAction(
+                        title = "课表更新记录",
+                        icon = Icons.Default.List,
+                        status = updateStatus,
+                        onClick = onOpenUpdates
+                    )
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 46.dp, end = 12.dp),
                         color = colors.outlineVariant.copy(alpha = 0.6f)

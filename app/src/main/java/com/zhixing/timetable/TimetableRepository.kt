@@ -30,6 +30,7 @@ class SyncException(message: String) : Exception(message)
 class TimetableRepository(
     private val prefs: AppPrefs,
     private val dao: CourseDao,
+    private val updateLog: com.zhixing.timetable.sync.TimetableUpdateStore,
     private val onTimetableChanged: (String, List<com.zhixing.timetable.sync.TimetableChanges.Change>) -> Unit = { _, _ -> }
 ) {
 
@@ -139,7 +140,16 @@ class TimetableRepository(
         val sameSemester = semester.isNotEmpty() && prefs.timetableBaselineSemester(ownerId).trim() == semester
         val previous = dao.replaceAndGetPrevious(ownerId, entities)
         prefs.recordTimetableBaseline(ownerId, semester)
-        return if (sameSemester) com.zhixing.timetable.sync.TimetableChanges.detect(previous, entities, ownerId) else emptyList()
+        val changes = if (sameSemester) {
+            com.zhixing.timetable.sync.TimetableChanges.detect(previous, entities, ownerId)
+        } else {
+            emptyList()
+        }
+        // 记录本机可见的变更历史；写历史失败不能影响已经成功的课表同步。
+        if (changes.isNotEmpty()) {
+            runCatching { updateLog.append(ownerId, semester, System.currentTimeMillis(), changes) }
+        }
+        return changes
     }
 
     /** 记住账号、学生信息、学期名，并在首次同步时估算开学日期 */

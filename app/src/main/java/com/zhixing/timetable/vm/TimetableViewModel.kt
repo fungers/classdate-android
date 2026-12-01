@@ -16,6 +16,7 @@ import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.SectionTimes
 import com.zhixing.timetable.util.ServerWindow
 import com.zhixing.timetable.network.UpdateInfo
+import com.zhixing.timetable.sync.TimetableUpdateRecord
 import com.zhixing.timetable.update.UpdateInstaller
 import com.zhixing.timetable.util.WeekUtils
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +73,8 @@ data class NewCourseInput(
 /** 课表页面的整体状态 */
 data class TimetableUiState(
     val courses: List<CourseItem> = emptyList(),
+    /** 当前账号的课表变更记录，新的在前；一次同步里的多条变更都保留 */
+    val updateRecords: List<TimetableUpdateRecord> = emptyList(),
     val isLoggedIn: Boolean = false,
     val isRefreshing: Boolean = false,
     val selectedWeek: Int = 1,
@@ -159,6 +162,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         val currentWeek = if (startDate != null) WeekUtils.weekOf(startDate) else 1
 
         _state.value = TimetableUiState(
+            updateRecords = app.updateLog.load(prefs.username.trim()),
             isLoggedIn = prefs.hasCredentials(),
             semesterStartMillis = startMs,
             semesterName = prefs.semesterName,
@@ -218,7 +222,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 if (owner == accountId.value && owner == prefs.username.trim()) {
                     _state.update { it.copy(lastSyncMillis = prefs.lastSync,
                         studentName = prefs.studentName, className = prefs.className,
-                        semesterName = prefs.semesterName, semesterStartMillis = prefs.semesterStart) }
+                        semesterName = prefs.semesterName, semesterStartMillis = prefs.semesterStart,
+                        updateRecords = app.updateLog.load(owner)) }
                 }
             }
         }
@@ -407,6 +412,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 className = account.className,
                 currentAccountId = account.studentId,
                 savedAccounts = prefs.accounts(),
+                updateRecords = app.updateLog.load(account.studentId),
                 selectedWeek = it.currentWeek.coerceIn(1, it.maxWeek),
                 loginError = null,
                 message = "已切换到 ${account.name.ifBlank { account.studentId }}"
@@ -446,7 +452,10 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     /** 移除本机保存的账号（不影响当前登录态） */
     fun removeAccount(studentId: String) {
         prefs.removeAccount(studentId)
-        viewModelScope.launch(Dispatchers.IO) { app.gradeCache.remove(studentId) }
+        viewModelScope.launch(Dispatchers.IO) {
+            app.gradeCache.remove(studentId)
+            app.updateLog.remove(studentId)
+        }
         _state.update { it.copy(savedAccounts = prefs.accounts()) }
     }
 
@@ -504,7 +513,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 currentAccountId = prefs.username.trim(),
                 currentWeek = currentWeek,
                 selectedWeek = currentWeek.coerceIn(1, maxOf(1, state.maxWeek)),
-                lastSyncMillis = prefs.lastSync
+                lastSyncMillis = prefs.lastSync,
+                updateRecords = app.updateLog.load(prefs.username.trim())
             )
         }
     }
@@ -619,6 +629,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 passwordUpdateMode = false,
                 currentAccountId = "",
                 courses = emptyList(),
+                updateRecords = emptyList(),
                 studentName = "",
                 studentNo = "",
                 className = "",

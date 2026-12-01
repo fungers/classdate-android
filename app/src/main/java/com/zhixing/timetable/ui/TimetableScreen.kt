@@ -163,11 +163,12 @@ fun TimetableScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showGrades by remember { mutableStateOf(false) }
     var showXgxt by remember { mutableStateOf(false) }
+    var showUpdates by remember { mutableStateOf(false) }
     val drawerWidthPx = with(LocalDensity.current) {
         settingsDrawerWidth(LocalConfiguration.current.screenWidthDp).toPx()
     }
     val sidePageTransition = updateTransition(
-        targetState = showGrades || showXgxt,
+        targetState = showGrades || showXgxt || showUpdates,
         label = "首页侧滑页"
     )
     val sidePageProgress by sidePageTransition.animateFloat(
@@ -231,6 +232,9 @@ fun TimetableScreen(
                     },
                     onOpenXgxt = {
                         showXgxt = true
+                    },
+                    onOpenUpdates = {
+                        showUpdates = true
                     },
                     onLogout = onLogout,
                     onCheckUpdate = onCheckUpdate
@@ -352,6 +356,13 @@ fun TimetableScreen(
 
         SlidePage(visible = showXgxt, onClose = { showXgxt = false }) {
             XgxtRoute(onBack = { showXgxt = false })
+        }
+
+        SlidePage(visible = showUpdates, onClose = { showUpdates = false }) {
+            TimetableUpdatesScreen(
+                records = state.updateRecords,
+                onBack = { showUpdates = false }
+            )
         }
 
         // 设置页里操作完也会提示，snackbar 得跟着浮在上面

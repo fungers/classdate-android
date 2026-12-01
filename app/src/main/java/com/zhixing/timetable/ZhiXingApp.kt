@@ -19,8 +19,10 @@ class ZhiXingApp : Application() {
 
     val database: AppDatabase by lazy { AppDatabase.getInstance(this) }
 
+    val updateLog by lazy { com.zhixing.timetable.sync.TimetableUpdateStore(this) }
+
     val repository: TimetableRepository by lazy {
-        TimetableRepository(prefs, database.courseDao()) { owner, changes ->
+        TimetableRepository(prefs, database.courseDao(), updateLog) { owner, changes ->
             com.zhixing.timetable.notification.TimetableChangeNotifier.show(this, owner, changes)
         }
     }
