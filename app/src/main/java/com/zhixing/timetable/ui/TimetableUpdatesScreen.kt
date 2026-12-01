@@ -38,11 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.zhixing.timetable.sync.TimetableUpdateLog
 import com.zhixing.timetable.sync.TimetableUpdateRecord
 import java.time.Instant
 import java.time.LocalDate
@@ -116,14 +114,6 @@ internal fun TimetableUpdatesScreen(
                         fontWeight = FontWeight.Medium,
                         color = colors.onSurface
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "同步课表时发现调课、停课、教室变更或新增课次，会按时间记在这里。一次有多条也会逐条列出。",
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        textAlign = TextAlign.Center,
-                        color = colors.onSurfaceVariant
-                    )
                 }
             }
         } else {
@@ -132,15 +122,6 @@ internal fun TimetableUpdatesScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item {
-                    Text(
-                        text = "只记录本机同步到的变更，按当前账号分开保存，最多保留最近 ${TimetableUpdateLog.MAX_RECORDS} 次。",
-                        modifier = Modifier.padding(horizontal = 2.dp),
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        color = colors.onSurfaceVariant
-                    )
-                }
                 items(records) { record -> UpdateRecordCard(record) }
             }
         }

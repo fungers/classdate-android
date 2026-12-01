@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,7 +91,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -182,6 +187,18 @@ fun TimetableScreen(
     // 所以设置页是「跟手」退出的，不是播一段固定动画。
     val settingsProgress = remember { Animatable(0f) }
 
+    // 抽屉和侧滑页关闭时不给整个首页套 graphicsLayer：
+    // 左右滑课表时少合成一整层，低端机不容易掉帧。
+    var homeShiftActive by remember { mutableStateOf(false) }
+    LaunchedEffect(drawerState, drawerWidthPx) {
+        snapshotFlow {
+            val drawerOffset = drawerState.currentOffset
+            val live = if (drawerOffset.isNaN() || drawerWidthPx <= 0f) 0f
+                else ((drawerWidthPx + drawerOffset) / drawerWidthPx).coerceIn(0f, 1f)
+            maxOf(live, sidePageProgress, settingsProgress.value) > 0.001f
+        }.collect { homeShiftActive = it }
+    }
+
     fun openSettings() {
         showSettings = true
         scope.launch {
@@ -242,23 +259,27 @@ fun TimetableScreen(
             }
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val drawerOffset = drawerState.currentOffset
-                        val liveDrawerProgress = if (drawerOffset.isNaN()) {
-                            0f
-                        } else {
-                            ((drawerWidthPx + drawerOffset) / drawerWidthPx.coerceAtLeast(1f))
-                                .coerceIn(0f, 1f)
+                modifier = if (homeShiftActive) {
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val drawerOffset = drawerState.currentOffset
+                            val liveDrawerProgress = if (drawerOffset.isNaN()) {
+                                0f
+                            } else {
+                                ((drawerWidthPx + drawerOffset) / drawerWidthPx.coerceAtLeast(1f))
+                                    .coerceIn(0f, 1f)
+                            }
+                            val p = maxOf(
+                                liveDrawerProgress,
+                                sidePageProgress,
+                                settingsProgress.value
+                            )
+                            translationX = drawerWidthPx * p
                         }
-                        val p = maxOf(
-                            liveDrawerProgress,
-                            sidePageProgress,
-                            settingsProgress.value
-                        )
-                        translationX = drawerWidthPx * p
-                    }
+                } else {
+                    Modifier.fillMaxSize()
+                }
             ) {
                     Scaffold(
                         containerColor = MaterialTheme.colorScheme.background,
@@ -805,7 +826,9 @@ private fun WeekPager(
 
     HorizontalPager(
         state = pagerState,
-        modifier = Modifier.fillMaxSize().edgeBounce(horizontal = true)
+        modifier = Modifier.fillMaxSize().edgeBounce(horizontal = true),
+        // 提前组好相邻一周，第一次拖动时不用临时拼一整页网格，起手更跟手。
+        beyondViewportPageCount = 1
     ) { page ->
         val week = page + 1
         Column(Modifier.fillMaxSize()) {
@@ -846,15 +869,13 @@ private fun TimetableGrid(
                 MIN_SECTION_HEIGHT,
                 maxHeight / WeekUtils.TOTAL_SECTIONS
             )
+        val dayWidth: Dp = (maxWidth - TIME_COLUMN_WIDTH) / days.size
+        val totalHeight = sectionHeight * WeekUtils.TOTAL_SECTIONS
         Column(
             Modifier
                 .fillMaxWidth()
                 .edgeBounce().verticalScroll(scrollState)
         ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val dayWidth: Dp = (maxWidth - TIME_COLUMN_WIDTH) / days.size
-            val totalHeight = sectionHeight * WeekUtils.TOTAL_SECTIONS
-
             Row(Modifier.fillMaxWidth().height(totalHeight)) {
                 // 左侧节次列（行高必须严格等于 SECTION_HEIGHT，否则累加起来会把最后一节顶出去）
                 Column(Modifier.width(TIME_COLUMN_WIDTH).fillMaxHeight()) {
@@ -905,47 +926,39 @@ private fun TimetableGrid(
 
                 // 课程列（列数跟着设置走）
                 for (day in days) {
+                    val gridLine = colors.outlineVariant.copy(alpha = 0.28f)
+                    val columnLine = colors.outlineVariant.copy(alpha = 0.32f)
                     Box(
                         Modifier
                             .width(dayWidth)
                             .fillMaxHeight()
+                            // 网格线一次画完，避免每天再摆二十多个只有一条线的 Box
+                            .drawBehind {
+                                drawRect(columnLine, size = Size(0.7.dp.toPx(), size.height))
+                                val stroke = 0.6.dp.toPx()
+                                for (index in 1 until WeekUtils.TOTAL_SECTIONS) {
+                                    drawRect(
+                                        gridLine,
+                                        topLeft = Offset(0f, sectionHeight.toPx() * index),
+                                        size = Size(size.width, stroke)
+                                    )
+                                }
+                            }
+                            // 整列一个点击层：按 y 算节次；课程卡自己消费点击，不会误触
+                            .pointerInput(day, sectionHeight) {
+                                detectTapGestures { position ->
+                                    val section = (position.y / sectionHeight.toPx()).toInt() + 1
+                                    if (section in 1..WeekUtils.TOTAL_SECTIONS) {
+                                        onEmptyClick(day, section)
+                                    }
+                                }
+                            }
                     ) {
-                        Box(
-                            Modifier
-                                .fillMaxHeight()
-                                .width(0.7.dp)
-                                .background(colors.outlineVariant.copy(alpha = 0.32f))
-                        )
-
-                        // 节次分隔横线
-                        for (index in 1 until WeekUtils.TOTAL_SECTIONS) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .offset(y = sectionHeight * index)
-                                    .height(0.6.dp)
-                                    .background(colors.outlineVariant.copy(alpha = 0.28f))
-                            )
-                        }
-
                         val primaryCourses = remember(state.courses, day, week, state.showOtherWeek) {
                             val dayCourses = state.courses.filter { it.dayOfWeek == day }
                             val candidates = if (state.showOtherWeek) dayCourses
                                 else dayCourses.filter { week in it.weeks }
                             pickPrimaryCourses(candidates, week)
-                        }
-
-                        // 每一格都能点：这一层垫在课程卡下面，只有没课的地方点才生效，
-                        // 有课的地方被卡片自己的 clickable 接住，不会误触。
-                        Column(Modifier.fillMaxSize()) {
-                            for (sectionIndex in 1..WeekUtils.TOTAL_SECTIONS) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(sectionHeight)
-                                        .clickable { onEmptyClick(day, sectionIndex) }
-                                )
-                            }
                         }
 
                         // 同一时段挤了几门课也只画一门：一格塞两门会挤成竖排。
@@ -972,7 +985,6 @@ private fun TimetableGrid(
                     }
                 }
             }
-        }
         }
         }
     }
@@ -1046,8 +1058,7 @@ private fun CourseCard(
 
     BoxWithConstraints(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(background)
+            .background(background, RoundedCornerShape(10.dp))
             .then(
                 if (ghost) {
                     Modifier.border(0.6.dp, hairline, RoundedCornerShape(10.dp))
