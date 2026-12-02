@@ -49,12 +49,20 @@ class LiveSessionStore(context: Context) {
 
     fun load(): ReminderSession? = sp.getString(KEY_SESSION, null)?.let(ReminderSessionCodec::decode)
 
+    /** 上次发出去的通知内容指纹，用来判断这次要不要真的重发 */
+    fun loadSignature(): String? = sp.getString(KEY_SIGNATURE, null)
+
+    fun saveSignature(signature: String) {
+        sp.edit().putString(KEY_SIGNATURE, signature).apply()
+    }
+
     fun clear() {
-        sp.edit().remove(KEY_SESSION).apply()
+        sp.edit().remove(KEY_SESSION).remove(KEY_SIGNATURE).apply()
     }
 
     private companion object {
         const val KEY_SESSION = "session"
+        const val KEY_SIGNATURE = "signature"
     }
 }
 

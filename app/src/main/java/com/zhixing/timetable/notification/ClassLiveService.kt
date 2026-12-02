@@ -11,9 +11,11 @@ import android.os.IBinder
 import android.os.Looper
 
 /**
- * 课程和日程的常驻前台服务：按分钟更新文案，系统负责秒级倒计时。
- * 服务健康时由此处单独更新；精确闹钟负责冻结或回收后的补救。
- * 下课后的收尾与下一节衔接仍沿用现有会话规则。
+ * 课程和日程的常驻前台服务：按分钟检查一次状态，只有状态真的变了才更新通知。
+ *
+ * 文案是绝对时间（几点上课、几点下课），同一状态里内容不变，
+ * [ClassReminder.postSession] 会跳过重复发布，不让流体云被每分钟的重发带着展开。
+ * 服务健康时由此处更新；被冻结或回收后由精确闹钟和看门狗补救。
  */
 class ClassLiveService : Service() {
 
@@ -22,11 +24,16 @@ class ClassLiveService : Service() {
 
     private val tick = object : Runnable {
         override fun run() {
-            // 按倒计时分钟边界安排下一次刷新。
+            // 按分钟检查状态；内容没变时不会重发通知。
             val delay = refresh()
             if (delay <= 0L) return
             handler.postDelayed(this, delay)
         }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        running = true
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -39,21 +46,32 @@ class ClassLiveService : Service() {
             return START_NOT_STICKY
         }
 
-        // 已在前台的同一会话仅交给定时刷新，避免每分钟重复提升前台通知。
-        if (foregroundId == session.id && isHealthy()) return START_STICKY
-        if (!startForegroundSafely(session)) {
+        val silent = intent?.getBooleanExtra(EXTRA_SILENT, true) ?: true
+        val now = System.currentTimeMillis()
+        val store = LiveSessionStore(this)
+        val exists = notificationExists(session.id)
+        // 已经在前台、通知也还在、内容没变：只续看门狗，不再重发
+        if (foregroundId == session.id && exists &&
+            store.loadSignature() == ClassReminder.signatureOf(session, now)
+        ) {
+            ClassReminderScheduler.armWatchdog(this)
+            return START_STICKY
+        }
+
+        if (!startForegroundSafely(session, silent, now)) {
             // 保留会话和独立闹钟；结束这个未能晋升前台的服务，避免系统超时杀进程。
             handler.removeCallbacks(tick)
             stopSelf()
             return START_NOT_STICKY
         }
         foregroundId = session.id
+        store.saveSignature(ClassReminder.signatureOf(session, now))
         lastRefreshElapsed = android.os.SystemClock.elapsedRealtime()
         ReminderDiagnostics.record("foreground_started")
         handler.removeCallbacks(tick)
         // startForeground 已发布本次通知，不再立即重复 notify。
-        val nextAt = ReminderTiming.nextRefreshAt(session.startMillis, session.endSafe, System.currentTimeMillis())
-        handler.postDelayed(tick, (nextAt - System.currentTimeMillis()).coerceAtLeast(1L))
+        val nextAt = ReminderTiming.nextRefreshAt(session.startMillis, session.endSafe, now)
+        handler.postDelayed(tick, (nextAt - now).coerceAtLeast(1L))
         ClassReminderScheduler.armLiveTick(this, nextAt)
         ClassReminderScheduler.armWatchdog(this)
         return START_STICKY
@@ -70,10 +88,11 @@ class ClassLiveService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(tick)
         lastRefreshElapsed = null
+        running = false
         super.onDestroy()
     }
 
-    /** 每个分钟边界更新一次，并续接恢复闹钟；会话结束后收尾。 */
+    /** 每个分钟边界检查一次状态；文案没变就不重发，会话结束后收尾。 */
     private fun refresh(): Long {
         val session = LiveSessionStore(this).load()
         val now = System.currentTimeMillis()
@@ -82,11 +101,7 @@ class ClassLiveService : Service() {
             return 0L
         }
 
-        val nm = getSystemService(NotificationManager::class.java)
-        if (nm != null && ClassReminder.canPostNotifications(this)) {
-            runCatching { nm.notify(session.id, ClassReminder.buildNotification(this, session, now, silent = true)) }
-                .onFailure { ReminderDiagnostics.record("notify_failed", it) }
-        }
+        ClassReminder.postSession(this, session, now, silent = true)
         lastRefreshElapsed = android.os.SystemClock.elapsedRealtime()
         ClassReminderScheduler.armWatchdog(this)
 
@@ -95,8 +110,12 @@ class ClassLiveService : Service() {
         return (nextAt - now).coerceAtLeast(1L)
     }
 
-    private fun startForegroundSafely(session: ReminderSession): Boolean {
-        val notification = ClassReminder.buildNotification(this, session, System.currentTimeMillis(), silent = true)
+    private fun notificationExists(id: Int): Boolean = runCatching {
+        getSystemService(NotificationManager::class.java)?.activeNotifications?.any { it.id == id } == true
+    }.getOrDefault(false)
+
+    private fun startForegroundSafely(session: ReminderSession, silent: Boolean, now: Long): Boolean {
+        val notification = ClassReminder.buildNotification(this, session, now, silent = silent)
         return runCatching {
             if (Build.VERSION.SDK_INT >= 34) {
                 // Android 14 起必须显式给 type，清单里也声明了 specialUse
@@ -122,6 +141,13 @@ class ClassLiveService : Service() {
     companion object {
         @Volatile private var lastRefreshElapsed: Long? = null
 
+        @Volatile private var running: Boolean = false
+
+        private const val EXTRA_SILENT = "extra_service_silent"
+
+        /** 服务实例是否还活着；进程被杀后会自然回到 false */
+        fun isRunning(): Boolean = running
+
         /** 心跳使用单调时钟，改系统时间不会误判服务健康。 */
         fun isHealthy(): Boolean = LiveRefreshPolicy.healthy(
             lastRefreshElapsed, android.os.SystemClock.elapsedRealtime()
@@ -130,10 +156,13 @@ class ClassLiveService : Service() {
         /**
          * 拉起服务。Android 12+ 后台启动前台服务有限制，这里用 runCatching 兜住：
          * 万一把服务拦了，调用方还会退回去直接发一条普通通知，不至于没提醒。
+         *
+         * @param silent 首次发布时要不要静音；只在建立会话的那条提醒里传 false
          */
-        fun start(context: Context): Boolean {
+        fun start(context: Context, silent: Boolean = true): Boolean {
             val ctx = context.applicationContext
             val intent = Intent(ctx, ClassLiveService::class.java)
+                .putExtra(EXTRA_SILENT, silent)
             return runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     ctx.startForegroundService(intent)

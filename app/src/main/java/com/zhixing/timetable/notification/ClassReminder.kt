@@ -126,9 +126,9 @@ object ClassReminder {
     /**
      * 弹一条上课提醒（课前 20 / 5 / 1 分钟、正式上课各调一次）。
      *
-     * 现在不再只发一条通知就完事：先把会话存下来，发一条通知让胶囊立刻出现，
-     * 再拉起 [ClassLiveService] 常驻。App 被划掉后靠服务和 5 分钟看门狗继续活着，
-     * 胶囊会一直显示到下课。
+     * 先把会话存下来，再按需发布/更新胶囊，并让 [ClassLiveService] 常驻。
+     * 通知内容没变时不重发，避免 ColorOS 每次更新都展开流体云；
+     * App 被划掉后靠服务和 5 分钟看门狗继续活着，胶囊会一直显示到下课。
      *
      */
     fun showClassReminder(
@@ -166,21 +166,51 @@ object ClassReminder {
         )
         LiveSessionStore(context).save(session)
 
-        // 先直接发一条，保证这一秒就能看到；之后由服务按分钟刷新接管
-        if (canPostNotifications(context)) {
-            runCatching {
-                nm?.notify(id, buildNotification(context, session, now, silent = silent))
-            }.onFailure { ReminderDiagnostics.record("notify_failed", it) }
+        // 服务没在跑时交给它首次发布，避免同一时刻发两次；服务在跑就地更新
+        if (ClassLiveService.isRunning()) {
+            postSession(context, session, now, silent)
+        } else if (!ClassLiveService.start(context, silent)) {
+            postSession(context, session, now, silent)
         }
         ClassReminderScheduler.continueSession(context, session, now)
-        ClassLiveService.start(context)
+    }
+
+    /** 通知内容的指纹：标题、正文、副标题、胶囊短字都算上 */
+    internal fun signatureOf(session: ReminderSession, now: Long): String {
+        val display = ReminderPresentation.describe(session, now)
+        return "${session.id}|${display.title}|${display.text}|${display.subLine}|${display.shortText}"
+    }
+
+    /**
+     * 按当前状态发布或更新胶囊。
+     *
+     * 内容和上次一样、通知也还在时不重发：ColorOS 会把每次重发当成新内容展开流体云，
+     * 一节课每分钟一条就会弹个不停。状态真的变了（课前→上课→课间→下课）才发。
+     *
+     * @return 这次是否真的发了通知
+     */
+    fun postSession(context: Context, session: ReminderSession, now: Long, silent: Boolean): Boolean {
+        if (!canPostNotifications(context)) return false
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        val store = LiveSessionStore(context)
+        val signature = signatureOf(session, now)
+        val exists = runCatching {
+            nm.activeNotifications?.any { it.id == session.id } == true
+        }.getOrDefault(false)
+        if (exists && store.loadSignature() == signature) return false
+
+        val posted = runCatching {
+            nm.notify(session.id, buildNotification(context, session, now, silent))
+        }.onFailure { ReminderDiagnostics.record("notify_failed", it) }.isSuccess
+        if (posted) store.saveSignature(signature)
+        return posted
     }
 
     /**
      * 按「现在这个时刻」构建流体云通知。
      *
-     * - 课前：标题是课程名，正文「还有 N 分钟上课」，倒计时数到上课
-     * - 课中：正文「正在上课，还有 N 分钟下课」，倒计时改数到下课
+     * - 课前：标题是课程名，副标题「08:00 上课」
+     * - 课中：副标题改成「09:40 下课」，文案用绝对时间，同一状态内不会变
      * - 通知一直保留到下课之后，不再课前就自动消失
      */
     fun buildNotification(

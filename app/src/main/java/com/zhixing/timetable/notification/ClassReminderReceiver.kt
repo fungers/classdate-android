@@ -63,14 +63,12 @@ class ClassReminderReceiver : BroadcastReceiver() {
                     refreshAlarms(context, app)
                     return
                 }
-                // 服务健康时，分钟更新由服务负责；闹钟只作为冻结/回收后的备援。
-                if (ClassLiveService.isHealthy() &&
-                    context.getSystemService(NotificationManager::class.java)?.activeNotifications?.any { it.id == session.id } == true) {
-                    ClassReminderScheduler.continueSession(context, session, now)
-                } else {
-                    ClassReminderScheduler.continueSession(context, session, now)
+                ClassReminderScheduler.continueSession(context, session, now)
+                // 服务健康、通知也在：分钟检查由服务负责，闹钟只作备援。
+                if (ClassLiveService.isHealthy() && notificationExists(context, session.id)) return
+                // 服务被冻结或通知被清掉：服务还活着就补一条，没活着就让它重新发布
+                if (ClassLiveService.isRunning() || !ClassLiveService.start(context)) {
                     repostCapsule(context, session, now)
-                    ClassLiveService.start(context)
                 }
             }
 
@@ -85,12 +83,12 @@ class ClassReminderReceiver : BroadcastReceiver() {
 
     /** 直接重发胶囊；服务起不来时靠它把流体云补回来，静默不打扰 */
     private fun repostCapsule(context: Context, session: ReminderSession, now: Long) {
-        if (!ClassReminder.canPostNotifications(context)) return
-        val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        runCatching {
-            nm.notify(session.id, ClassReminder.buildNotification(context, session, now, silent = true))
-        }.onFailure { ReminderDiagnostics.record("notify_failed", it) }
+        ClassReminder.postSession(context, session, now, silent = true)
     }
+
+    private fun notificationExists(context: Context, id: Int): Boolean = runCatching {
+        context.getSystemService(NotificationManager::class.java)?.activeNotifications?.any { it.id == id } == true
+    }.getOrDefault(false)
 
     private fun refreshAlarms(context: Context, app: ZhiXingApp, alertId: Int? = null) {
         val pendingResult = goAsync()

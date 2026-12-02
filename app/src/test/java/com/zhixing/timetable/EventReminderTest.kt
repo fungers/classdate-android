@@ -4,34 +4,55 @@ import com.zhixing.timetable.notification.*
 import com.zhixing.timetable.data.CourseEntity
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.ZoneId
 
 class EventReminderTest {
     private val m = 60_000L
+    private val zone = ZoneId.of("Asia/Shanghai")
     private val course = ReminderSession(1, "数学", "(罗文)2教105", 30*m, 70*m)
     private val event = course.copy(id = 2, courseName = "提交作业", isEvent = true)
 
+    private fun view(session: ReminderSession, now: Long) =
+        ReminderPresentation.describe(session, now, zone)
+
     @Test fun courseBeforeStartStaysUnchanged() {
-        val d = ReminderPresentation.describe(course, 10*m)
+        val d = view(course, 10*m)
         assertEquals("数学", d.title)
         assertEquals("2教105", d.text)
-        assertEquals("20分上课", d.subLine)
+        assertEquals("08:30 上课", d.subLine)
         assertEquals("2教105", d.shortText)
     }
     @Test fun courseDuringAndAfterStayUnchanged() {
-        assertEquals("马上上课", ReminderPresentation.describe(course, 29*m).subLine)
-        assertEquals("40分下课", ReminderPresentation.describe(course, 30*m).shortText)
-        assertEquals("已下课", ReminderPresentation.describe(course, 70*m).subLine)
+        assertEquals("09:10 下课", view(course, 30*m).subLine)
+        assertEquals("09:10下课", view(course, 30*m).shortText)
+        assertEquals("已下课", view(course, 70*m).subLine)
     }
-    @Test fun courseBreakStaysUnchanged() {
+    @Test fun courseBreakShowsNextStartTime() {
         val s = course.copy(breakStartMillis = 20*m)
-        assertEquals("课间休息 · 5分后上课", ReminderPresentation.describe(s, 25*m).subLine)
-        assertEquals("课间休息", ReminderPresentation.describe(s, 25*m).shortText)
+        assertEquals("课间休息 · 08:30 上课", view(s, 25*m).subLine)
+        assertEquals("课间休息", view(s, 25*m).shortText)
+    }
+    @Test fun courseCopyIsStableWithinOneState() {
+        // 同一状态内文案不随分钟变化，通知才会只在状态切换时重发
+        assertEquals(view(course, 10*m).subLine, view(course, 29*m).subLine)
+        assertEquals(view(course, 30*m).subLine, view(course, 69*m).subLine)
+        assertNotEquals(view(course, 29*m).subLine, view(course, 30*m).subLine)
+    }
+    @Test fun notificationSignatureOnlyChangesWithState() {
+        assertEquals(
+            ClassReminder.signatureOf(course, 31*m),
+            ClassReminder.signatureOf(course, 40*m)
+        )
+        assertNotEquals(
+            ClassReminder.signatureOf(course, 10*m),
+            ClassReminder.signatureOf(course, 35*m)
+        )
     }
     @Test fun eventBeforeDuringAfterUsesEventLanguage() {
-        assertEquals("20分后开始", ReminderPresentation.describe(event, 10*m).shortText)
-        assertEquals("即将开始", ReminderPresentation.describe(event, 29*m).subLine)
-        assertEquals("进行中 · 40分后结束", ReminderPresentation.describe(event, 30*m).subLine)
-        assertEquals("已结束", ReminderPresentation.describe(event, 70*m).shortText)
+        assertEquals("08:30开始", view(event, 10*m).shortText)
+        assertEquals("08:30 开始", view(event, 29*m).subLine)
+        assertEquals("进行中 · 09:10 结束", view(event, 30*m).subLine)
+        assertEquals("已结束", view(event, 70*m).shortText)
     }
     @Test fun eventPreservesFullLocationAndNeverHasClassBreak() {
         val s = event.copy(breakStartMillis = 20*m)
