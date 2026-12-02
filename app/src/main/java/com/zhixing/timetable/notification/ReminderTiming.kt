@@ -56,11 +56,6 @@ object ReminderTiming {
     }
 
     /** 向上取整分钟数变小的边界，稍后 100ms 刷新，避免边界前仍读到旧数字。 */
-    fun nextRefreshAt(start: Long, end: Long, now: Long): Long {
-        if (now >= end) return end + GRACE_MS
-        val anchor = if (now < start) start else end
-        val remaining = anchor - now
-        val toBoundary = (remaining - 1L) % 60_000L + 1L
-        return now + toBoundary + 100L
-    }
+    fun cleanupAt(session: ReminderSession): Long =
+        session.endSafe + ReminderSession.GRACE_MS + 1_000L
 }

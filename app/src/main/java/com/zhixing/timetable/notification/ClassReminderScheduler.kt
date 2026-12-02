@@ -221,7 +221,7 @@ object ClassReminderScheduler {
      * 胶囊上的「X分上课 / X分下课」是静态文字，系统不会替它数秒，只能到点重发通知。
      * 用精确闹钟唤醒，服务被划掉、被冻结也能在下一分钟把数字推上去，不依赖进程常驻。
      */
-    fun armLiveTick(context: Context, atMillis: Long) {
+    fun armSessionCleanup(context: Context, session: ReminderSession) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val intent = Intent(context, ClassReminderReceiver::class.java)
             .setAction(ACTION_LIVE_TICK)
@@ -231,7 +231,7 @@ object ClassReminderScheduler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        setAlarm(am, atMillis, pending)
+        setAlarm(am, ReminderTiming.cleanupAt(session), pending)
     }
 
     fun cancelLiveTick(context: Context) {
@@ -284,7 +284,7 @@ object ClassReminderScheduler {
 
     /** 不依赖前台服务启动成功，先把下一次刷新和补救续上。 */
     fun continueSession(context: Context, session: ReminderSession, now: Long) {
-        armLiveTick(context, ReminderTiming.nextRefreshAt(session.startMillis, session.endSafe, now))
+        if (session.activeAt(now)) armSessionCleanup(context, session)
         armWatchdog(context)
     }
 

@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import java.io.IOException
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
@@ -167,14 +168,20 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
         ensureLoggedIn(indexHtml)
 
         val doc = Jsoup.parse(indexHtml)
-        val selectedXnm = doc.selectFirst("select#xnm option[selected]")?.attr("value")?.trim().orEmpty()
-        val selectedXqm = doc.selectFirst("select#xqm option[selected]")?.attr("value")?.trim().orEmpty()
-        val xnm = selectedXnm.ifBlank { defaultAcademicYear() }
-        val xqm = selectedXqm.ifBlank { defaultTerm() }
-        val xqmText = doc.selectFirst("select#xqm option[selected]")?.text()?.trim()
-            ?: if (xqm == "12") "2" else "1"
-        val xnmText = doc.selectFirst("select#xnm option[selected]")?.text()?.trim().orEmpty()
+        // 页面默认选中的学期不一定是当前学期，逐个试，拿到有课的为止
+        TimetableSemester.firstWithCourses(
+            TimetableSemester.candidates(doc, LocalDate.now())
+        ) { xnm, xqm -> requestTimetable(indexUrl, xnm, xqm, doc) }
+            ?: throw JwglException("教务系统没有返回课表，请稍后再试")
+    }
 
+    /** 按指定的学年学期查一次课表 */
+    private fun requestTimetable(
+        indexUrl: String,
+        xnm: String,
+        xqm: String,
+        doc: Document
+    ): TimetableFetchResult {
         val form = FormBody.Builder()
             .add("xnm", xnm)
             .add("xqm", xqm)
@@ -196,8 +203,8 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
         } else {
             TimetableParser.parseHtml(body)
         }
-        if (result.semesterName.isBlank() && xnmText.isNotBlank()) {
-            result.copy(semesterName = "$xnmText 第${xqmText}学期")
+        return if (result.semesterName.isBlank()) {
+            result.copy(semesterName = TimetableSemester.label(doc, xnm, xqm))
         } else {
             result
         }
@@ -271,17 +278,5 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
         if (html.contains("login_slogin") && !html.contains("kbList") && !html.contains("kbtable")) {
             throw JwglException("登录状态已失效，请重新登录")
         }
-    }
-
-    /** 默认学年：8 月之后算新学年 */
-    private fun defaultAcademicYear(): String {
-        val today = LocalDate.now()
-        return if (today.monthValue >= 8) today.year.toString() else (today.year - 1).toString()
-    }
-
-    /** 默认学期：秋季 3，春季 12 */
-    private fun defaultTerm(): String {
-        val today = LocalDate.now()
-        return if (today.monthValue in 2..7) "12" else "3"
     }
 }
