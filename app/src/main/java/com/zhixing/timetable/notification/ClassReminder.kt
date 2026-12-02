@@ -62,6 +62,7 @@ object ClassReminder {
 
     /** 通知渠道建一次就够，重复调用没有副作用 */
     fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
@@ -123,10 +124,12 @@ object ClassReminder {
     }
 
     /**
-     * 保存本次课程会话，并让前台服务只在课前关键节点发布或更新通知。
+     * 弹一条上课提醒（课前 20 / 5 / 1 分钟、正式上课各调一次）。
      *
-     * 20 / 5 / 1 / 0 分钟各更新一次；课堂中的时间由系统 chronometer 自动走时，
-     * 不再每分钟重建通知，避免 ColorOS 流体云频繁自动展开。
+     * 现在不再只发一条通知就完事：先把会话存下来，发一条通知让胶囊立刻出现，
+     * 再拉起 [ClassLiveService] 常驻。App 被划掉后靠服务和 5 分钟看门狗继续活着，
+     * 胶囊会一直显示到下课。
+     *
      */
     fun showClassReminder(
         context: Context,
@@ -137,8 +140,7 @@ object ClassReminder {
         endMillis: Long,
         silent: Boolean = false,
         breakStartMillis: Long = 0L,
-        isEvent: Boolean = false,
-        refreshNotification: Boolean = true
+        isEvent: Boolean = false
     ) {
         ensureChannel(context)
         val now = System.currentTimeMillis()
@@ -164,25 +166,21 @@ object ClassReminder {
         )
         LiveSessionStore(context).save(session)
 
-        // 首次提醒只交给前台服务发布；服务启动失败时再直接补发，避免同一时刻重复通知。
-        val serviceStarted = ClassLiveService.start(
-            context = context,
-            silent = silent,
-            refresh = refreshNotification
-        )
-        if (!serviceStarted && canPostNotifications(context)) {
+        // 先直接发一条，保证这一秒就能看到；之后由服务按分钟刷新接管
+        if (canPostNotifications(context)) {
             runCatching {
                 nm?.notify(id, buildNotification(context, session, now, silent = silent))
             }.onFailure { ReminderDiagnostics.record("notify_failed", it) }
-            ClassReminderScheduler.continueSession(context, session, now)
         }
+        ClassReminderScheduler.continueSession(context, session, now)
+        ClassLiveService.start(context)
     }
 
     /**
      * 按「现在这个时刻」构建流体云通知。
      *
-     * - 课前：正文显示教室，系统倒计时到上课
-     * - 课中：短字幕保持「上课中」，系统倒计时到下课
+     * - 课前：标题是课程名，正文「还有 N 分钟上课」，倒计时数到上课
+     * - 课中：正文「正在上课，还有 N 分钟下课」，倒计时改数到下课
      * - 通知一直保留到下课之后，不再课前就自动消失
      */
     fun buildNotification(
@@ -222,7 +220,8 @@ object ClassReminder {
             builder = builder,
             dismissAfterMillis = dismissAfter,
             shortText = shortText,
-            anchorMillis = anchor
+            anchorMillis = anchor,
+            showChronometer = false
         )
         return builder.build()
     }
@@ -248,7 +247,8 @@ object ClassReminder {
             builder = builder,
             dismissAfterMillis = 2 * 60_000L,
             shortText = text.take(7),
-            anchorMillis = startMillis
+            anchorMillis = startMillis,
+            showChronometer = false
         )
         nm.notify(TEST_NOTIFICATION_ID, builder.build())
     }
@@ -283,14 +283,21 @@ object ClassReminder {
         builder: Notification.Builder,
         dismissAfterMillis: Long,
         shortText: String,
-        anchorMillis: Long
+        anchorMillis: Long,
+        showChronometer: Boolean = true
     ) {
         builder.setTimeoutAfter(dismissAfterMillis)
-        builder
-            .setWhen(anchorMillis)
-            .setShowWhen(true)
-            .setUsesChronometer(true)
-            .setChronometerCountDown(true)
+        if (showChronometer) {
+            builder
+                .setWhen(anchorMillis)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+        } else {
+            // 关掉系统那个自动走秒的时间，把展开卡的第二行腾出来放教室，
+            // 三行才会是「课程名 / 教室 / 倒计时」
+            builder.setShowWhen(false)
+        }
         if (Build.VERSION.SDK_INT < 36) return
         applyLiveUpdateFields(builder, shortText)
     }

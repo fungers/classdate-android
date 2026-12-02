@@ -1,7 +1,7 @@
 package com.zhixing.timetable.notification
 
-/** 看门狗只判断服务进程是否仍存活，不再依赖通知刷新时间。 */
+/** 分钟刷新允许少量调度延迟；超时则由闹钟恢复，不依赖进程存活标志。 */
 object LiveRefreshPolicy {
-    fun healthy(lastHeartbeat: Long?, now: Long): Boolean =
-        lastHeartbeat != null && now >= lastHeartbeat
+    fun healthy(lastRefresh: Long?, now: Long): Boolean =
+        lastRefresh != null && now - lastRefresh in 0L..90_000L
 }

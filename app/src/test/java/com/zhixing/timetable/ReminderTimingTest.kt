@@ -48,25 +48,25 @@ class ReminderTimingTest {
         assertFalse(session.activeAt(at(10, 42)))
     }
 
-    @Test fun cleanupRunsOnceAfterSessionGrace() {
+    @Test fun refreshRunsAfterMinuteChanges() {
         val start = at(10, 0)
         val end = at(10, 40)
-        val session = ReminderSession(1, "���Կγ�", "2��105", start, end)
-        assertEquals(end + ReminderTiming.GRACE_MS + 1_000L, ReminderTiming.cleanupAt(session))
+        assertEquals(at(9, 51) + 100, ReminderTiming.nextRefreshAt(start, end, at(9, 50)))
+        assertEquals(start + 100, ReminderTiming.nextRefreshAt(start, end, start - 2_000))
+        assertEquals(at(10, 1) + 100, ReminderTiming.nextRefreshAt(start, end, start))
+        assertEquals(end + 100, ReminderTiming.nextRefreshAt(start, end, end - 1))
     }
 
-    @Test fun cleanupFollowsActualSessionEndIncludingSeconds() {
+    @Test fun refreshFollowsActualAnchorIncludingSeconds() {
         val start = at(10, 0) + 30_000
         val end = at(10, 40) + 30_000
-        val session = ReminderSession(1, "���Կγ�", "2��105", start, end)
-        assertEquals(end + ReminderTiming.GRACE_MS + 1_000L, ReminderTiming.cleanupAt(session))
+        assertEquals(at(10, 1) + 30_100,
+            ReminderTiming.nextRefreshAt(start, end, at(10, 0) + 50_000))
     }
 
-    @Test fun endedSessionStillCleansUpAtTheScheduledBoundary() {
-        val start = at(10, 0)
+    @Test fun endedSessionWaitsForCleanupInsteadOfCountingZero() {
         val end = at(10, 40)
-        val session = ReminderSession(1, "���Կγ�", "2��105", start, end)
-        assertEquals(end + ReminderTiming.GRACE_MS + 1_000L, ReminderTiming.cleanupAt(session))
+        assertEquals(at(10, 42), ReminderTiming.nextRefreshAt(at(10, 0), end, end))
     }
 
     private fun course(start: Int, end: Int) = CourseEntity(
@@ -90,8 +90,8 @@ class ReminderTimingTest {
         assertTrue(session.onBreakAt(at(10, 20)))
         assertTrue(session.onBreakAt(at(10, 30) - 1))
         assertFalse(session.onBreakAt(at(10, 30)))
-        assertEquals(session.endSafe + ReminderTiming.GRACE_MS + 1_000L,
-            ReminderTiming.cleanupAt(session))
+        assertEquals(at(10, 30) + 100,
+            ReminderTiming.nextRefreshAt(session.startMillis, session.endSafe, at(10, 29)))
     }
 
     @Test fun lunchBreakDoesNotStayInShortBreakState() {

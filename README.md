@@ -3,7 +3,7 @@
 广西职业师范学院（正方教务 `jwglxt`）课表客户端：登录一次把本学期课表抓到本地，之后没网也能看。顺带把学工系统（`xgxt`）的常用功能也做成了原生页面。Kotlin + Jetpack Compose，无广告、无埋点。
 
 - 包名 `com.zhixing.timetable`
-- 当前版本 **1.1.10**（versionCode 112）
+- 当前版本 **1.1.11**（versionCode 113）
 - 最低 Android 8.0（API 26）；`compileSdk 36` / `targetSdk 34`
 - 下载：[Releases](https://github.com/Fungers/fungers-kecheng/releases) 里每个版本都带 APK，直接覆盖安装即可
 - 开发交接：[安卓 app 开发提示词](安卓app开发提示词.md)
@@ -39,7 +39,7 @@
 | 模块 | 说明 |
 | --- | --- |
 | 上课提醒 | 课前 20 / 5 / 1 分钟和上课时的精确闹钟；前台服务持有通知、看门狗闹钟互相续排；精确闹钟权限被撤销时降级，另外挂持久化补救任务，服务没起来也能补发。设置页能看「后台提醒」状态 |
-| 流体云 | Android 16（API 36）Live Updates：`BigTextStyle` + promoted ongoing；只在课前 20 / 5 / 1 分钟及正式上课更新，课堂中由系统 chronometer 自动倒计时，减少 ColorOS 自动展开 |
+| 流体云 | Android 16（API 36）Live Updates：`BigTextStyle` + promoted ongoing；课前 20 / 5 / 1 分钟和正式上课提醒，并由前台服务和看门狗按分钟边界刷新，确保上课、课间、下课时流体云状态及时切换 |
 | 每日自动同步 | 每天 7 点按手机本地时间后台更新当前账号课表；7 点后打开应用会补做当天没做的；另外保留「距上次成功同步满 6 小时」的静默刷新 |
 | 教务变更提醒 | 同步后对比同账号同学期的旧课表，把调课、停课或移除、教室/校区变更、新增课次合并成一条可展开通知 |
 | 课表更新记录 | 每次同步检测到的变更按时间记进侧边栏，一次有多条也逐条列出；按账号分开保存，最多保留最近 60 次 |
@@ -75,6 +75,7 @@
 
 | 版本 | 主要内容 |
 | --- | --- |
+| [1.1.11](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.1.11) | 恢复稳定版流体云刷新，修复上课、下课后通知不更新 |
 | [1.1.10](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.1.10) | 减少流体云自动展开，课中改用系统倒计时 |
 | [1.1.9](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.1.9) | 修复同步时按错学期查询导致查不到课 |
 | [1.1.8](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.1.8) | 侧栏新增校历，按学年查看每周起止日期和寒暑假 |
@@ -87,9 +88,9 @@
 | [1.1.1](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.1.1) | 申请详情拆成表单信息 / 流程信息 / 流转记录多标签 |
 | [1.1.0](https://github.com/Fungers/fungers-kecheng/releases/tag/v1.1.0) | 附件支持从相册选择，可多选图片和视频 |
 
-- 从 1.0.5 到 1.1.10 共 102 个版本：1.0.6、1.0.8 早期跳号没出独立包，1.0.26、1.0.28 的功能分别被 1.0.27、1.0.29 顶掉。
+- 从 1.0.5 到 1.1.11 共 103 个版本：1.0.6、1.0.8 早期跳号没出独立包，1.0.26、1.0.28 的功能分别被 1.0.27、1.0.29 顶掉。
 - 1.0.80 当时因为要合并改动从 OSS 撤下，本地仍保留安装包存档，应用内更新提示以 1.0.81 为准。
-- 1.0.83 起移除了桌面小组件；1.1.3 与 1.1.4 的 versionCode 都是 106，之后由 1.1.5（107）、1.1.6（108）、1.1.7（109）、1.1.8（110）、1.1.9（111）、1.1.10（112）接续。
+- 1.0.83 起移除了桌面小组件；1.1.3 与 1.1.4 的 versionCode 都是 106，之后由 1.1.5（107）、1.1.6（108）、1.1.7（109）、1.1.8（110）、1.1.9（111）、1.1.10（112）、1.1.11（113）接续。
 - 完整的逐版本更新记录见 [docs/更新日志.md](docs/更新日志.md)；教务变更提醒的判定细节见 [docs/timetable-change-reminders.md](docs/timetable-change-reminders.md)。
 
 ## 截图
@@ -159,7 +160,7 @@ gradlew.bat assembleRelease
 gradlew.bat testReleaseUnitTest
 ```
 
-当前 176 项用例，覆盖周次解析、真实教务课表 JSON、学期选择与回退、提醒时间计算、成绩缓存与排序、学工字段映射与申请校验、课表更新记录编解码与上限、校历周次换算。
+当前 173 项用例，覆盖周次解析、真实教务课表 JSON、学期选择与回退、提醒时间计算、成绩缓存与排序、学工字段映射与申请校验、课表更新记录编解码与上限、校历周次换算。
 
 > Windows 下 Gradle 测试进程对含中文的项目路径有编码限制（编译打包不受影响），
 > 跑测试时把工程放到 ASCII 路径（如 `X:\`）更稳。

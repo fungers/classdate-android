@@ -9,8 +9,10 @@ class LiveRefreshPolicyTest {
         assertFalse(LiveRefreshPolicy.healthy(null, 100_000L))
     }
 
-    @Test fun longRunningLiveServiceDoesNotNeedPeriodicRefreshes() {
-        assertTrue(LiveRefreshPolicy.healthy(100_000L, 1_600_000L))
+    @Test fun minuteRefreshAllowsSchedulingJitterButNotFrozenService() {
+        assertTrue(LiveRefreshPolicy.healthy(100_000L, 160_100L))
+        assertTrue(LiveRefreshPolicy.healthy(100_000L, 190_000L))
+        assertFalse(LiveRefreshPolicy.healthy(100_000L, 190_001L))
     }
 
     @Test fun invalidClockOrderRequiresRecovery() {

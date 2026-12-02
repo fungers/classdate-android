@@ -27,7 +27,7 @@ object ClassReminderScheduler {
     /** 5 分钟一次的看门狗：把被划掉/被杀掉的常驻服务拉回来 */
     const val ACTION_LIVE_WATCHDOG = "com.zhixing.timetable.action.LIVE_WATCHDOG"
 
-    /** 兼容旧版已排入系统的分钟刷新；新版只在课后用它执行一次清理 */
+    /** 每分钟把胶囊数字推到下一分钟，服务被杀也能靠它醒一次 */
     const val ACTION_LIVE_TICK = "com.zhixing.timetable.action.LIVE_TICK"
 
     const val EXTRA_ID = "extra_id"
@@ -145,7 +145,7 @@ object ClassReminderScheduler {
                     setAlarm(am, triggerAt, pending)
                 }
 
-                // 课后衔接：下课那一刻把胶囊内容换成下一节，倒计时由系统 chronometer 接着走。
+                // 课后衔接：下课那一刻把胶囊内容换成下一节，倒计时从「X分上课」接着走。
                 // 下一门已进入课前 20 分钟窗口才衔接，更长的课间等正常提醒。
                 val next = if (course.isEvent) null else sortedCourses.drop(courseIndex + 1).firstOrNull { !it.isEvent }
                 if (next != null) {
@@ -216,12 +216,12 @@ object ClassReminderScheduler {
     }
 
     /**
-     * 下课后只清理一次会话。
+     * 每分钟的胶囊刷新闹钟。
      *
-     * pending intent 继续使用旧 LIVE_TICK requestCode，升级前已经排入系统的分钟闹钟
-     * 会被新代码识别为一次兼容清理，不会继续每分钟重建通知。
+     * 胶囊上的「X分上课 / X分下课」是静态文字，系统不会替它数秒，只能到点重发通知。
+     * 用精确闹钟唤醒，服务被划掉、被冻结也能在下一分钟把数字推上去，不依赖进程常驻。
      */
-    fun armSessionCleanup(context: Context, session: ReminderSession) {
+    fun armLiveTick(context: Context, atMillis: Long) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val intent = Intent(context, ClassReminderReceiver::class.java)
             .setAction(ACTION_LIVE_TICK)
@@ -231,7 +231,7 @@ object ClassReminderScheduler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        setAlarm(am, ReminderTiming.cleanupAt(session), pending)
+        setAlarm(am, atMillis, pending)
     }
 
     fun cancelLiveTick(context: Context) {
@@ -278,23 +278,13 @@ object ClassReminderScheduler {
         LiveSessionStore(context).load()?.takeIf { it.id != session.id || it.startMillis != session.startMillis || it.isEvent != session.isEvent }?.let {
             stopLiveSession(context)
         }
-        ClassReminder.showClassReminder(
-            context = context,
-            id = session.id,
-            courseName = session.courseName,
-            room = session.room,
-            startMillis = session.startMillis,
-            endMillis = session.endMillis,
-            silent = session.id != alertId,
-            breakStartMillis = session.breakStartMillis,
-            isEvent = session.isEvent,
-            refreshNotification = alertId != null
-        )
+        ClassReminder.showClassReminder(context, session.id, session.courseName, session.room,
+            session.startMillis, session.endMillis, silent = session.id != alertId, breakStartMillis = session.breakStartMillis, isEvent = session.isEvent)
     }
 
     /** 不依赖前台服务启动成功，先把下一次刷新和补救续上。 */
     fun continueSession(context: Context, session: ReminderSession, now: Long) {
-        if (session.activeAt(now)) armSessionCleanup(context, session)
+        armLiveTick(context, ReminderTiming.nextRefreshAt(session.startMillis, session.endSafe, now))
         armWatchdog(context)
     }
 
