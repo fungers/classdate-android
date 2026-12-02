@@ -49,7 +49,11 @@ class ClassReminderReceiver : BroadcastReceiver() {
                         startMillis + 45 * 60_000L
                     ),
                     silent = intent.getBooleanExtra(ClassReminderScheduler.EXTRA_SILENT, false),
-                    breakStartMillis = intent.getLongExtra(ClassReminderScheduler.EXTRA_BREAK_START, 0L)
+                    breakStartMillis = intent.getLongExtra(ClassReminderScheduler.EXTRA_BREAK_START, 0L),
+                    leadMinutes = intent.getIntExtra(
+                        ClassReminderScheduler.EXTRA_LEAD_MINUTES,
+                        app.prefs.reminderLeadMinutes
+                    )
                 )
             }
 

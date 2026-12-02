@@ -128,10 +128,11 @@ private val TAB_NAMES = listOf("综合素质", "申请记录", "奖助学金", "
 internal fun XgxtRoute(onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as ZhiXingApp
     val scope = rememberCoroutineScope()
-    val client = remember { XgxtClient() }
+    val client = remember { app.xgxtClient }
 
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var savedAtMillis by remember { mutableStateOf(0L) }
     var person by remember { mutableStateOf<XgPersonInfo?>(null) }
     var batches by remember { mutableStateOf<List<XgBatch>>(emptyList()) }
     var scores by remember { mutableStateOf<List<XgScore>>(emptyList()) }
@@ -145,7 +146,6 @@ internal fun XgxtRoute(onBack: () -> Unit) {
     var notices by remember { mutableStateOf<List<XgNotice>>(emptyList()) }
     var tab by remember { mutableStateOf(4) }
     var services by remember { mutableStateOf<List<XgService>>(emptyList()) }
-    var sessionReady by remember { mutableStateOf(false) }
     var flowBusy by remember { mutableStateOf(false) }
     var flowJob by remember { mutableStateOf<Job?>(null) }
     var flowRequestId by remember { mutableStateOf(0) }
@@ -161,11 +161,25 @@ internal fun XgxtRoute(onBack: () -> Unit) {
     var webTitle by remember { mutableStateOf("") }
     var webUrl by remember { mutableStateOf("") }
 
+    suspend fun ensureSessionReady() {
+        val account = app.prefs.xgxtUsername.trim()
+        val pwd = app.prefs.xgxtPassword
+        if (account.isBlank() || pwd.isBlank()) throw XgxtException("请先登录学工系统")
+        client.ensureSession(account, pwd)
+    }
+
     fun openWeb(title: String, path: String) {
         val safe = XgxtDocuments.safePath(path) ?: return
         webTitle = title.ifBlank { "学校网页" }
         webUrl = XgxtClient.DEFAULT_BASE_URL + safe
-        webOpen = true
+        if (client.hasSessionFor(app.prefs.xgxtUsername)) {
+            webOpen = true
+        } else {
+            scope.launch {
+                runCatching { ensureSessionReady() }
+                webOpen = true
+            }
+        }
     }
 
     fun openDocument(title: String, loader: suspend () -> XgDocument) {
@@ -176,7 +190,10 @@ internal fun XgxtRoute(onBack: () -> Unit) {
         documentOpen = true
         documentLoader = loader
         documentJob = scope.launch {
-            try { document = loader() }
+            try {
+                ensureSessionReady()
+                document = loader()
+            }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { documentError = e.xgxtMessage() }
         }
@@ -199,6 +216,7 @@ internal fun XgxtRoute(onBack: () -> Unit) {
         scores = emptyList()
         scope.launch {
             try {
+                ensureSessionReady()
                 val result = client.scores(batchId)
                 if (generation == dataGeneration && batchId == selectedBatchId) scores = result
             } catch (e: CancellationException) { throw e }
@@ -222,6 +240,7 @@ internal fun XgxtRoute(onBack: () -> Unit) {
         flowBusy = true
         flowJob = scope.launch {
             try {
+                ensureSessionReady()
                 val page = client.flows(role, offset = previous?.rows?.size ?: 0)
                 val merged = page.copy(rows = (previous?.rows.orEmpty() + page.rows).distinctBy { it.flowId })
                 if (previous != null && merged.rows.size == previous.rows.size && merged.rows.size < page.total)
@@ -244,15 +263,13 @@ internal fun XgxtRoute(onBack: () -> Unit) {
         batchBusy = false
         val generation = dataGeneration
         val requestedRole = flowRole
+        val account = app.prefs.xgxtUsername.trim()
         scope.launch {
             loading = true
             error = null
             flowCache = emptyMap()
             try {
-                if (!sessionReady) {
-                    client.login(app.prefs.xgxtUsername.trim(), app.prefs.xgxtPassword)
-                    sessionReady = true
-                }
+                ensureSessionReady()
                 // 单个模块故障不清空其他模块；各读取请求由客户端处理会话失效。
                 suspend fun <T> module(block: suspend () -> T): T? = try { block() }
                 catch (e: CancellationException) { throw e }
@@ -274,16 +291,39 @@ internal fun XgxtRoute(onBack: () -> Unit) {
                     val newAid = a.await()
                     val newServices = m.await()
                     if (generation == dataGeneration) {
-                        person = newPerson
-                        batches = newBatches.orEmpty()
-                        notices = newNotices.orEmpty()
-                        flows = newFlows
-                        flowCache = newFlows?.let { mapOf(requestedRole to it) }.orEmpty()
-                        aidTasks = newAid.orEmpty()
-                        services = newServices.orEmpty()
+                        if (newPerson != null) person = newPerson
+                        if (newBatches != null) batches = newBatches
+                        if (newNotices != null) notices = newNotices
+                        if (newFlows != null) {
+                            flows = newFlows
+                            flowCache = mapOf(requestedRole to newFlows)
+                        }
+                        if (newAid != null) aidTasks = newAid
+                        if (newServices != null) services = newServices
                         val first = batches.firstOrNull { it.batchId == selectedBatchId } ?: batches.firstOrNull()
                         selectedBatchId = first?.batchId
-                        scores = if (first != null) module { client.scores(first.batchId) }.orEmpty() else emptyList()
+                        val newScores = if (first != null) module { client.scores(first.batchId) } else emptyList()
+                        if (newScores != null) scores = newScores
+                        val hasData = person != null || services.isNotEmpty() || flows != null || notices.isNotEmpty() || aidTasks.isNotEmpty()
+                        if (hasData && account.isNotBlank() && account == app.prefs.xgxtUsername.trim()) {
+                            val now = System.currentTimeMillis()
+                            val snapshot = com.zhixing.timetable.data.XgxtSnapshot(
+                                person = person,
+                                batches = batches,
+                                scores = scores,
+                                selectedBatchId = selectedBatchId,
+                                flows = flows,
+                                flowRole = requestedRole,
+                                aidTasks = aidTasks,
+                                notices = notices,
+                                services = services,
+                                savedAtMillis = now
+                            )
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching { app.xgxtCache.save(account, snapshot) }.isSuccess
+                            }
+                            if (saved) savedAtMillis = now
+                        }
                     }
                 }
             } catch (e: CancellationException) { throw e }
@@ -305,9 +345,14 @@ internal fun XgxtRoute(onBack: () -> Unit) {
             loginBusy = true
             loginError = null
             try {
-                client.login(account.trim(), pwd)
-                app.prefs.saveXgxtCredentials(account.trim(), pwd)
-                sessionReady = true
+                val trimmed = account.trim()
+                val previous = app.prefs.xgxtUsername.trim()
+                client.login(trimmed, pwd)
+                if (previous.isNotBlank() && previous != trimmed) {
+                    withContext(Dispatchers.IO) { app.xgxtCache.remove(previous) }
+                }
+                app.prefs.saveXgxtCredentials(trimmed, pwd)
+                savedAtMillis = 0L
                 showLogin = false
                 loginBusy = false
                 // showLogin 变回 false 后，上方的 LaunchedEffect 会重新挂载并拉数据
@@ -323,7 +368,7 @@ internal fun XgxtRoute(onBack: () -> Unit) {
         documentJob?.cancel()
         documentOpen = false
         client.clearSession()
-        sessionReady = false
+        savedAtMillis = 0L
         person = null
         scores = emptyList()
         batches = emptyList()
@@ -341,9 +386,28 @@ internal fun XgxtRoute(onBack: () -> Unit) {
         showLogin = true
     }
 
-    // 表单收起（首次登录成功或换号成功）后自动拉一次数据
-    LaunchedEffect(showLogin) {
-        if (!showLogin && app.prefs.xgxtHasCredentials) refreshAll()
+    // 优先展示本地快照秒开；首次无缓存或登录切换后再拉取最新数据
+    LaunchedEffect(showLogin, app.prefs.xgxtUsername) {
+        if (!showLogin && app.prefs.xgxtHasCredentials) {
+            val account = app.prefs.xgxtUsername.trim()
+            val cached = withContext(Dispatchers.IO) { app.xgxtCache.load(account) }
+            if (cached != null) {
+                person = cached.person
+                batches = cached.batches
+                scores = cached.scores
+                selectedBatchId = cached.selectedBatchId
+                flows = cached.flows
+                flowRole = cached.flowRole
+                flowCache = cached.flows?.let { mapOf(cached.flowRole to it) }.orEmpty()
+                aidTasks = cached.aidTasks
+                notices = cached.notices
+                services = cached.services
+                savedAtMillis = cached.savedAtMillis
+                loading = false
+            } else {
+                refreshAll()
+            }
+        }
     }
 
     LaunchedEffect(flowQuery, flowStatus, flowRole, flows?.rows?.size, flowBusy, loading, error) {
@@ -378,16 +442,33 @@ internal fun XgxtRoute(onBack: () -> Unit) {
                         person?.let { p ->
                             Box(Modifier.clickable { openDocument("个人学籍信息") { client.studentDetail() } }) { PersonCard(p) }
                         }
+                        if (savedAtMillis > 0L) {
+                            Spacer(Modifier.height(6.dp))
+                            val time = java.time.format.DateTimeFormatter.ofPattern("M/d HH:mm")
+                                .format(java.time.Instant.ofEpochMilli(savedAtMillis).atZone(java.time.ZoneId.systemDefault()))
+                            Text(
+                                "本地记录 · $time",
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
                         Spacer(Modifier.height(12.dp))
                         TabChips(tab) { tab = it }
                         if (error != null) {
                             Spacer(Modifier.height(8.dp))
-                            Text(
-                                error.orEmpty(),
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
-                                color = colors.error
-                            )
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    error.orEmpty(),
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    color = colors.error
+                                )
+                                TextButton(onClick = { openLoginForm() }) {
+                                    Text("更新密码", fontSize = 11.sp)
+                                }
+                            }
                         }
                         Spacer(Modifier.height(10.dp))
                     }

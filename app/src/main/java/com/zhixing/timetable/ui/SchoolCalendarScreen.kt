@@ -2,6 +2,7 @@ package com.zhixing.timetable.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -68,9 +69,20 @@ private fun weekRowIndex(calendar: AcademicCalendar, term: CalendarTerm, week: I
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SchoolCalendarScreen(onBack: () -> Unit) {
+internal fun SchoolCalendarScreen(
+    onBack: () -> Unit,
+    currentSemesterStartMillis: Long = 0L,
+    onApplySemesterStart: ((LocalDate) -> Unit)? = null
+) {
     val colors = MaterialTheme.colorScheme
     val today = remember { LocalDate.now() }
+    val currentSemesterStart = remember(currentSemesterStartMillis) {
+        if (currentSemesterStartMillis > 0L) {
+            java.time.Instant.ofEpochMilli(currentSemesterStartMillis)
+                .atZone(java.time.ZoneId.systemDefault())
+                .toLocalDate()
+        } else null
+    }
     var selectedId by remember { mutableStateOf(SchoolCalendars.forDate(today).id) }
     val calendar = SchoolCalendars.ALL.firstOrNull { it.id == selectedId }
         ?: SchoolCalendars.ALL.first()
@@ -137,7 +149,13 @@ internal fun SchoolCalendarScreen(onBack: () -> Unit) {
             contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)
         ) {
             calendar.terms.forEachIndexed { index, term ->
-                stickyHeader(key = "term-${term.name}") { TermHeaderRow(term) }
+                stickyHeader(key = "term-${term.name}") {
+                    TermHeaderRow(
+                        term = term,
+                        isApplied = currentSemesterStart == term.start,
+                        onApply = onApplySemesterStart?.let { cb -> { cb(term.start) } }
+                    )
+                }
                 items((1..term.weeks).toList(), key = { "week-${term.name}-$it" }) { week ->
                     WeekRow(
                         term = term,
@@ -153,13 +171,17 @@ internal fun SchoolCalendarScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun TermHeaderRow(term: CalendarTerm) {
+private fun TermHeaderRow(
+    term: CalendarTerm,
+    isApplied: Boolean = false,
+    onApply: (() -> Unit)? = null
+) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth()
             .background(colors.background)
             .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.Bottom
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = term.name,
@@ -169,16 +191,24 @@ private fun TermHeaderRow(term: CalendarTerm) {
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            text = "共 ${term.weeks} 周",
-            fontSize = 11.sp,
-            color = colors.onSurfaceVariant
-        )
-        Spacer(Modifier.weight(1f))
-        Text(
             text = "${fullDate.format(term.start)} – ${fullDate.format(term.end)}",
             fontSize = 11.sp,
             color = colors.onSurfaceVariant
         )
+        Spacer(Modifier.weight(1f))
+        if (onApply != null) {
+            Text(
+                text = if (isApplied) "当前开学日" else "设为开学日",
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isApplied) colors.primaryContainer else colors.surfaceVariant.copy(alpha = 0.7f))
+                    .then(if (!isApplied) Modifier.clickable(onClick = onApply) else Modifier)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (isApplied) colors.primary else colors.onSurfaceVariant
+            )
+        }
     }
 }
 

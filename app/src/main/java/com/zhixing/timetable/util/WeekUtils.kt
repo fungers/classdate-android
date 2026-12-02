@@ -76,6 +76,48 @@ object WeekUtils {
         return csv.split(",").mapNotNull { it.trim().toIntOrNull() }
     }
 
+    /**
+     * 把周次列表格式化为精确可读的文字，保留单双周与跳周，不再把 `1-15(单)` 误显示成 `1-15`。
+     * 例如：[9] → "第 9 周"，[1..16] → "第 1-16 周"，[1,3,5,7] → "第 1-7 周(单)"，[1..5,7..16] → "第 1-5、7-16 周"。
+     */
+    fun formatWeeks(weeks: List<Int>, weeksRaw: String = ""): String {
+        val sorted = weeks.distinct().sorted()
+        if (sorted.isEmpty()) return weeksRaw.ifBlank { "未标注周次" }
+        if (sorted.size == 1) return "第 ${sorted.first()} 周"
+
+        // 整段都是等差步长 2 且长度 >= 3 时，直接标明单/双周
+        if (sorted.size >= 3 && sorted.zipWithNext().all { (a, b) -> b - a == 2 }) {
+            val tag = if (sorted.first() % 2 != 0) "(单)" else "(双)"
+            return "第 ${sorted.first()}-${sorted.last()} 周$tag"
+        }
+
+        // 拆成连续区间与单双周区间，保持紧凑准确
+        val parts = mutableListOf<String>()
+        var i = 0
+        while (i < sorted.size) {
+            // 先尝试连续区间 (step == 1)
+            var j = i
+            while (j + 1 < sorted.size && sorted[j + 1] == sorted[j] + 1) j++
+            if (j > i) {
+                parts += "${sorted[i]}-${sorted[j]}"
+                i = j + 1
+                continue
+            }
+            // 再尝试纯单/双周子段 (step == 2，长度 >= 3)
+            var k = i
+            while (k + 1 < sorted.size && sorted[k + 1] == sorted[k] + 2) k++
+            if (k - i >= 2) {
+                val tag = if (sorted[i] % 2 != 0) "(单)" else "(双)"
+                parts += "${sorted[i]}-${sorted[k]}$tag"
+                i = k + 1
+                continue
+            }
+            parts += "${sorted[i]}"
+            i++
+        }
+        return "第 ${parts.joinToString("、")} 周"
+    }
+
     /** 计算指定日期属于第几周 */
     fun weekOf(start: LocalDate, date: LocalDate = LocalDate.now()): Int {
         val days = ChronoUnit.DAYS.between(start, date)
@@ -119,10 +161,11 @@ object WeekUtils {
     }
 
     /**
-     * 估算开学第一周周一：优先使用学期名（如「2026-2027 第1学期」），
-     * 拿不到时按当前月份猜测（9 月 / 2 月开学）。
+     * 估算开学第一周周一：优先匹配内置校历中的精确开学日，
+     * 匹配不到时按学期名（如「2026-2027 第1学期」）或当前月份估算（9 月 / 2 月开学）。
      */
     fun estimateSemesterStart(semesterName: String?, today: LocalDate = LocalDate.now()): LocalDate {
+        SchoolCalendars.termForSemesterName(semesterName)?.let { return it.start }
         val year = Regex("(\\d{4})").find(semesterName ?: "")?.groupValues?.get(1)?.toIntOrNull()
         val term = Regex("第(\\d)学期").find(semesterName ?: "")?.groupValues?.get(1)?.toIntOrNull() ?: 1
         val base = when {

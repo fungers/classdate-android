@@ -88,4 +88,21 @@ object SchoolCalendars {
     /** 包含这一天的学年；两个学年的假期有重叠时，取较新的那个。 */
     fun forDate(date: LocalDate): AcademicCalendar =
         ALL.firstOrNull { it.contains(date) } ?: ALL.first()
+
+    /** 按教务学期名（如「2026-2027 第1学期」）查找内置校历里对应的学期。 */
+    fun termForSemesterName(semesterName: String?): CalendarTerm? {
+        if (semesterName.isNullOrBlank()) return null
+        val yearMatch = Regex("(\\d{4})\\s*[-—–~]\\s*(\\d{4})").find(semesterName)
+        val startYear = yearMatch?.groupValues?.get(1)?.toIntOrNull()
+            ?: Regex("(\\d{4})").find(semesterName)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return null
+        val id = "$startYear-${startYear + 1}"
+        val calendar = ALL.firstOrNull { it.id == id } ?: return null
+        val term = Regex("第\\s*([12一二])\\s*学期").find(semesterName)?.groupValues?.get(1)
+        return when (term) {
+            "2", "二" -> calendar.secondTerm
+            "1", "一" -> calendar.firstTerm
+            else -> null
+        }
+    }
 }

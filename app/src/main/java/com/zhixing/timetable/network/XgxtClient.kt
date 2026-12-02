@@ -174,13 +174,20 @@ class XgxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
     @Volatile private var sessionVersion = 0
 
 
-    private val http: OkHttpClient = OkHttpClient.Builder()
+    private val http: OkHttpClient = SharedHttp.client.newBuilder()
         .cookieJar(cookieJar)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .followRedirects(false)
         .build()
+
+    fun hasSessionFor(username: String): Boolean =
+        username.isNotBlank() && sessionCredentials?.first == username.trim() && csrfToken.isNotBlank()
+
+    suspend fun ensureSession(username: String, password: String) {
+        if (!hasSessionFor(username)) login(username.trim(), password)
+    }
 
     fun clearSession() {
         cookieJar.clear()

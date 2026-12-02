@@ -38,16 +38,10 @@ object ClassReminderScheduler {
     const val EXTRA_END_MILLIS = "extra_end_millis"
     const val EXTRA_BREAK_START = "extra_break_start"
     const val EXTRA_IS_EVENT = "extra_is_event"
+    const val EXTRA_LEAD_MINUTES = "extra_lead_minutes"
 
     /** 课后自动切下一节时用的静默标记：不打铃、不弹横幅，只是把内容换掉 */
     const val EXTRA_SILENT = "extra_silent"
-
-    /**
-     * 每节课要排的几个时刻（分钟，相对上课时间）：
-     * 20 分钟弹胶囊，5 分钟和 1 分钟各刷新一次胶囊上的短文案，0 是正式上课。
-     * 四个时刻用同一个通知 id，相当于同一条通知被就地更新，不会堆成四条。
-     */
-    private val OFFSET_MINUTES = intArrayOf(ClassReminder.LEAD_MINUTES, 5, 1, 0)
 
     private const val DAILY_REFRESH_REQUEST = 9910
 
@@ -89,6 +83,9 @@ object ClassReminderScheduler {
             .atZone(ZoneId.systemDefault())
             .toLocalDate()
         val sectionTimes = prefs.sectionTimes
+        val leadMinutes = prefs.reminderLeadMinutes
+        val offsetMinutes = ReminderTiming.offsetMinutes(leadMinutes)
+        val preMs = ReminderTiming.preMs(leadMinutes)
         val now = System.currentTimeMillis()
         val today = LocalDate.now()
         val codes = mutableSetOf<Int>()
@@ -112,12 +109,11 @@ object ClassReminderScheduler {
                 val previousEnd = previous?.let {
                     ReminderTiming.courseWindow(date, it, sectionTimes)?.second
                 }
-                val breakStart = if (course.isEvent) 0L else ReminderTiming.breakStart(previousEnd, startMillis)
+                val breakStart = if (course.isEvent) 0L else ReminderTiming.breakStart(previousEnd, startMillis, leadMinutes)
 
-                // 每节课排四个时刻：20 分钟弹胶囊，5 / 1 分钟刷新胶囊上的教室和进度，0 切成「正在上课」。
-                // 万一前面那次被系统延后错过了，后面几次照样能把通知补上。
-                OFFSET_MINUTES.forEachIndexed { slot, offsetMinutes ->
-                    val triggerAt = startMillis - offsetMinutes * 60_000L
+                // 每节课排课前提醒、5/1 分钟与正式上课时刻，同一通知 id 就地更新。
+                offsetMinutes.forEachIndexed { slot, offsetMinute ->
+                    val triggerAt = startMillis - offsetMinute * 60_000L
                     if (triggerAt <= now) return@forEachIndexed
 
                     val requestCode = courseRequestCode(date, course, slot)
@@ -133,6 +129,7 @@ object ClassReminderScheduler {
                         putExtra(EXTRA_START_MILLIS, startMillis)
                         putExtra(EXTRA_END_MILLIS, endMillis)
                         putExtra(EXTRA_BREAK_START, breakStart)
+                        putExtra(EXTRA_LEAD_MINUTES, leadMinutes)
                         putExtra(EXTRA_SILENT, breakStart > 0L)
                     }
                     val pending = PendingIntent.getBroadcast(
@@ -145,8 +142,7 @@ object ClassReminderScheduler {
                     setAlarm(am, triggerAt, pending)
                 }
 
-                // 课后衔接：下课那一刻把胶囊内容换成下一节，倒计时从「X分上课」接着走。
-                // 下一门已进入课前 20 分钟窗口才衔接，更长的课间等正常提醒。
+                // 课后衔接：下课那一刻把胶囊内容换成下一节；下一门已进入提前窗口才衔接。
                 val next = if (course.isEvent) null else sortedCourses.drop(courseIndex + 1).firstOrNull { !it.isEvent }
                 if (next != null) {
                     val nextWindow = ReminderTiming.courseWindow(
@@ -155,7 +151,7 @@ object ClassReminderScheduler {
                     if (nextWindow != null) {
                         val (nextStartMillis, nextEndMillis) = nextWindow
                         val gap = nextStartMillis - endMillis
-                        if (gap in 0..ReminderSession.PRE_MS) {
+                        if (gap in 0..preMs) {
                             val triggerAt = endMillis + 100L
                             val requestCode = courseRequestCode(date, next, HANDOVER_SLOT)
                             if (triggerAt > now && codes.add(requestCode)) {
@@ -170,6 +166,7 @@ object ClassReminderScheduler {
                                         putExtra(EXTRA_START_MILLIS, nextStartMillis)
                                         putExtra(EXTRA_END_MILLIS, nextEndMillis)
                                         putExtra(EXTRA_BREAK_START, endMillis)
+                                        putExtra(EXTRA_LEAD_MINUTES, leadMinutes)
                                         putExtra(EXTRA_SILENT, true)
                                     }
                                 val pending = PendingIntent.getBroadcast(
@@ -274,12 +271,21 @@ object ClassReminderScheduler {
             stopLiveSession(context)
             return
         }
-        // 重排以最新课表为准，移除旧课程后不能被旧会话的“正在上课优先”挡住。
-        LiveSessionStore(context).load()?.takeIf { it.id != session.id || it.startMillis != session.startMillis || it.isEvent != session.isEvent }?.let {
+        // 重排以最新课表与提醒配置为准，参数变化时重置旧会话。
+        LiveSessionStore(context).load()?.takeIf {
+            it.id != session.id || it.startMillis != session.startMillis ||
+                it.isEvent != session.isEvent || it.leadMinutes != session.leadMinutes
+        }?.let {
             stopLiveSession(context)
         }
-        ClassReminder.showClassReminder(context, session.id, session.courseName, session.room,
-            session.startMillis, session.endMillis, silent = session.id != alertId, breakStartMillis = session.breakStartMillis, isEvent = session.isEvent)
+        ClassReminder.showClassReminder(
+            context, session.id, session.courseName, session.room,
+            session.startMillis, session.endMillis,
+            silent = session.id != alertId,
+            breakStartMillis = session.breakStartMillis,
+            isEvent = session.isEvent,
+            leadMinutes = session.leadMinutes
+        )
     }
 
     /** 不依赖前台服务启动成功，先把下一次刷新和补救续上。 */
@@ -308,6 +314,7 @@ object ClassReminderScheduler {
             .atZone(ZoneId.systemDefault())
             .toLocalDate()
         val sectionTimes = prefs.sectionTimes
+        val leadMinutes = prefs.reminderLeadMinutes
         val candidates = mutableListOf<ReminderSession>()
 
         // 昨天也看一眼，防止跨零点的课
@@ -330,8 +337,9 @@ object ClassReminderScheduler {
                     room = course.room,
                     startMillis = startMillis,
                     endMillis = endMillis,
-                    breakStartMillis = if (course.isEvent) 0L else ReminderTiming.breakStart(previousEnd, startMillis),
-                    isEvent = course.isEvent
+                    breakStartMillis = if (course.isEvent) 0L else ReminderTiming.breakStart(previousEnd, startMillis, leadMinutes),
+                    isEvent = course.isEvent,
+                    leadMinutes = leadMinutes
                 )
             }
         }

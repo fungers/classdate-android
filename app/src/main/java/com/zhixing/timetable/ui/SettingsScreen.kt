@@ -56,6 +56,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -65,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,14 +74,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zhixing.timetable.AppPrefs
 import com.zhixing.timetable.BuildConfig
+import com.zhixing.timetable.ZhiXingApp
 import com.zhixing.timetable.notification.ClassReminder
 import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.SectionTimes
 import com.zhixing.timetable.vm.TimetableUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -103,6 +111,10 @@ fun SettingsScreen(
     onSetSectionTimes: (List<SectionTime>) -> Unit,
     onFontScaleChange: (Float) -> Unit,
     onReminderChange: (Boolean) -> Unit,
+    onReminderLeadChange: (Int) -> Unit,
+    onReminderStyleChange: (Int) -> Unit,
+    onXgxtAccountChanged: () -> Unit,
+    onClearXgxtAccount: () -> Unit,
     onTestNotification: () -> Unit,
     onUpdatePassword: () -> Unit,
     onClearCache: () -> Unit,
@@ -161,6 +173,7 @@ fun SettingsScreen(
     var showClearConfirm by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showSectionTimes by remember { mutableStateOf(false) }
+    var showXgxtAccountDialog by remember { mutableStateOf(false) }
 
     // 系统侧滑返回：把手势进度实时抛给外层，设置页才能跟着手指往右走。
     // 提交（松手划过阈值）时进度流正常结束 → 关掉设置页；中途缩回去会取消，让外层弹回原位。
@@ -289,6 +302,16 @@ fun SettingsScreen(
                                 }
                             }
                         )
+                        LeadMinutesRow(
+                            selected = state.reminderLeadMinutes,
+                            onSelect = onReminderLeadChange
+                        )
+                        ItemDivider()
+                        ReminderStyleRow(
+                            selected = state.reminderStyle,
+                            onSelect = onReminderStyleChange
+                        )
+                        ItemDivider()
                         NavRow(
                             title = "胶囊通知",
                             subtitle = when (capsuleStatus) {
@@ -333,12 +356,18 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(16.dp))
 
-                    SectionLabel("教务账号")
+                    SectionLabel("账号")
                     SettingsCard {
                         NavRow(
                             title = "更新教务密码",
-                            subtitle = "学校要求修改密码后，在这里重新验证并保存",
+                            subtitle = state.studentNo.ifBlank { "未登录" },
                             onClick = onUpdatePassword,
+                            showDivider = true
+                        )
+                        NavRow(
+                            title = "学工系统账号",
+                            subtitle = state.xgxtUsername.ifBlank { "未登录" },
+                            onClick = { showXgxtAccountDialog = true },
                             showDivider = false
                         )
                     }
@@ -435,6 +464,22 @@ fun SettingsScreen(
 
     if (showAbout) {
         AboutDialog(onDismiss = { showAbout = false })
+    }
+
+    if (showXgxtAccountDialog) {
+        XgxtAccountDialog(
+            initialAccount = state.xgxtUsername,
+            hasSavedAccount = state.xgxtUsername.isNotBlank(),
+            onDismiss = { showXgxtAccountDialog = false },
+            onSaved = {
+                onXgxtAccountChanged()
+                showXgxtAccountDialog = false
+            },
+            onClear = {
+                onClearXgxtAccount()
+                showXgxtAccountDialog = false
+            }
+        )
     }
 }
 
@@ -681,6 +726,185 @@ private fun FontScaleRow(selected: Float, onSelect: (Float) -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun LeadMinutesRow(selected: Int, onSelect: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)) {
+        Text(
+            text = "提前提醒",
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.onSurface
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceVariant)
+                .padding(3.dp)
+        ) {
+            AppPrefs.REMINDER_LEAD_OPTIONS.forEach { minutes ->
+                val active = selected == minutes
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) colors.surface else Color.Transparent)
+                        .clickable { onSelect(minutes) }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${minutes}分",
+                        fontSize = 11.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) colors.primary else colors.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReminderStyleRow(selected: Int, onSelect: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)) {
+        Text(
+            text = "流体云文案",
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.onSurface
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceVariant)
+                .padding(3.dp)
+        ) {
+            listOf(
+                "倒计时" to AppPrefs.REMINDER_STYLE_COUNTDOWN,
+                "上下课时间" to AppPrefs.REMINDER_STYLE_ABSOLUTE
+            ).forEach { (label, style) ->
+                val active = selected == style
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) colors.surface else Color.Transparent)
+                        .clickable { onSelect(style) }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) colors.primary else colors.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun XgxtAccountDialog(
+    initialAccount: String,
+    hasSavedAccount: Boolean,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+    onClear: () -> Unit
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as ZhiXingApp
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    var account by remember { mutableStateOf(initialAccount) }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(18.dp),
+        title = { Text("学工系统账号", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = account,
+                    onValueChange = { account = it; error = null },
+                    label = { Text("学工账号") },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it; error = null },
+                    label = { Text("学工密码") },
+                    singleLine = true,
+                    enabled = !busy,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!error.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(error!!, fontSize = 12.sp, color = colors.error)
+                }
+                if (hasSavedAccount) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = onClear,
+                        enabled = !busy
+                    ) {
+                        Text("清除已保存的学工账号", fontSize = 12.sp, color = colors.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    val trimmed = account.trim()
+                    if (trimmed.isBlank() || password.isBlank()) {
+                        error = "账号和密码都要填"
+                        return@TextButton
+                    }
+                    scope.launch {
+                        busy = true
+                        error = null
+                        try {
+                            val previous = app.prefs.xgxtUsername.trim()
+                            app.xgxtClient.login(trimmed, password)
+                            if (previous.isNotBlank() && previous != trimmed) {
+                                withContext(Dispatchers.IO) { app.xgxtCache.remove(previous) }
+                            }
+                            app.prefs.saveXgxtCredentials(trimmed, password)
+                            Toast.makeText(context, "学工系统账号已更新", Toast.LENGTH_SHORT).show()
+                            onSaved()
+                        } catch (e: Exception) {
+                            error = e.message?.takeIf { it.isNotBlank() } ?: "学工登录失败，请检查账号密码"
+                            busy = false
+                        }
+                    }
+                }
+            ) {
+                Text(if (busy) "验证中…" else "验证并保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") }
+        }
+    )
 }
 
 /* ---------------------------------------------------------------- 关于页 */

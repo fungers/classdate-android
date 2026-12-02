@@ -114,8 +114,14 @@ data class TimetableUiState(
     val sectionTimes: List<SectionTime> = SectionTimes.DEFAULT,
     /** 字体大小倍数（1.0 标准 / 1.1 大 / 1.25 特大） */
     val fontScale: Float = 1.1f,
-    /** 上课前 20 分钟的胶囊提醒开关 */
-    val reminderEnabled: Boolean = true
+    /** 上课前提醒开关 */
+    val reminderEnabled: Boolean = true,
+    /** 上课前提前提醒分钟数（10 / 15 / 20 / 30） */
+    val reminderLeadMinutes: Int = 20,
+    /** 流体云文案风格：0 倒计时 / 1 上下课时间 */
+    val reminderStyle: Int = 0,
+    /** 当前已保存的学工系统账号（用于设置页展示状态） */
+    val xgxtUsername: String = ""
 ) {
 
     /** 当前需要画出来的星期列（1..7，按设置隐藏周六/周日） */
@@ -180,7 +186,10 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             showOtherWeek = prefs.showOtherWeek,
             sectionTimes = prefs.sectionTimes,
             fontScale = prefs.fontScale,
-            reminderEnabled = prefs.reminderEnabled
+            reminderEnabled = prefs.reminderEnabled,
+            reminderLeadMinutes = prefs.reminderLeadMinutes,
+            reminderStyle = prefs.reminderStyle,
+            xgxtUsername = prefs.xgxtUsername
         )
 
         // 数据库变化实时刷新界面（只看当前账号那一份）
@@ -451,10 +460,20 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** 移除本机保存的账号（不影响当前登录态） */
     fun removeAccount(studentId: String) {
-        prefs.removeAccount(studentId)
+        val target = studentId.trim()
+        prefs.removeAccount(target)
+        val isCurrent = target == _state.value.currentAccountId
         viewModelScope.launch(Dispatchers.IO) {
-            app.gradeCache.remove(studentId)
-            app.updateLog.remove(studentId)
+            app.gradeCache.remove(target)
+            app.updateLog.remove(target)
+            if (!isCurrent) {
+                repo.clearCache(target)
+                prefs.clearAccountMeta(target)
+                app.getSharedPreferences("grade_sync", android.content.Context.MODE_PRIVATE)
+                    .edit().remove(target).apply()
+                app.getSharedPreferences("daily_sync_summary", android.content.Context.MODE_PRIVATE)
+                    .edit().remove(target).apply()
+            }
         }
         _state.update { it.copy(savedAccounts = prefs.accounts()) }
     }
@@ -527,12 +546,13 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         _state.update { it.copy(selectedWeek = it.currentWeek.coerceIn(1, it.maxWeek)) }
     }
 
-    /** 设置开学第一周周一的日期 */
+    /** 设置开学第一周周一的日期，并同步重排上课提醒 */
     fun setSemesterStart(date: LocalDate) {
         val monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val millis = monday.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         prefs.semesterStart = millis
         val currentWeek = WeekUtils.weekOf(monday).coerceAtLeast(1)
+        rescheduleRemindersAsync()
         _state.update {
             it.copy(
                 semesterStartMillis = millis,
@@ -540,6 +560,18 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 selectedWeek = currentWeek,
                 message = "开学日期已更新"
             )
+        }
+    }
+
+    private fun rescheduleRemindersAsync() {
+        val owner = prefs.username.trim()
+        val snapshot = latestCourses
+        viewModelScope.launch(Dispatchers.IO) {
+            synchronized(ClassReminderScheduler) {
+                if (prefs.username.trim() == owner) {
+                    ClassReminderScheduler.reschedule(app, prefs, snapshot)
+                }
+            }
         }
     }
 
@@ -572,8 +604,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         prefs.sectionTimes = valid
-        // 作息时间改了，上课前 20 分钟的时间点也跟着变
-        ClassReminderScheduler.reschedule(app, prefs, latestCourses)
+        // 作息时间改了，上课提醒的时间点也跟着变
+        rescheduleRemindersAsync()
         _state.update { it.copy(sectionTimes = valid, message = "上课时间已更新") }
     }
 
@@ -586,13 +618,66 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     /** 上课提醒开关：关掉就把排好的闹钟全部撤掉 */
     fun setReminderEnabled(enabled: Boolean) {
         prefs.reminderEnabled = enabled
-        ClassReminderScheduler.reschedule(app, prefs, latestCourses)
+        rescheduleRemindersAsync()
         _state.update {
             it.copy(
                 reminderEnabled = enabled,
                 message = if (enabled) "上课提醒已打开" else "上课提醒已关闭"
             )
         }
+    }
+
+    /** 设置上课前提前提醒分钟数（10 / 15 / 20 / 30），立即重排闹钟 */
+    fun setReminderLeadMinutes(minutes: Int) {
+        prefs.reminderLeadMinutes = minutes
+        val applied = prefs.reminderLeadMinutes
+        rescheduleRemindersAsync()
+        _state.update {
+            it.copy(
+                reminderLeadMinutes = applied,
+                message = "已改为课前 $applied 分钟提醒"
+            )
+        }
+    }
+
+    /** 切换流体云文案风格（倒计时 / 上下课时间），立即刷新当前活跃会话 */
+    fun setReminderStyle(style: Int) {
+        prefs.reminderStyle = style
+        val applied = prefs.reminderStyle
+        viewModelScope.launch(Dispatchers.IO) {
+            synchronized(ClassReminderScheduler) {
+                val session = com.zhixing.timetable.notification.LiveSessionStore(app).load()
+                val now = System.currentTimeMillis()
+                if (prefs.reminderEnabled && session != null && session.activeAt(now)) {
+                    ClassReminder.postSession(app, session, now, silent = true)
+                }
+            }
+        }
+        _state.update {
+            it.copy(
+                reminderStyle = applied,
+                message = if (applied == com.zhixing.timetable.AppPrefs.REMINDER_STYLE_ABSOLUTE) {
+                    "流体云已切换为上下课时间"
+                } else {
+                    "流体云已切换为倒计时"
+                }
+            )
+        }
+    }
+
+    /** 设置页刷新学工账号显示状态或清除学工账号 */
+    fun refreshXgxtAccount() {
+        _state.update { it.copy(xgxtUsername = prefs.xgxtUsername) }
+    }
+
+    fun clearXgxtAccount() {
+        val oldUser = prefs.xgxtUsername.trim()
+        prefs.clearXgxtCredentials()
+        app.xgxtClient.clearSession()
+        if (oldUser.isNotBlank()) {
+            viewModelScope.launch(Dispatchers.IO) { app.xgxtCache.remove(oldUser) }
+        }
+        _state.update { it.copy(xgxtUsername = "", message = "已清除学工系统账号") }
     }
 
     /** 设置页的「测试通知」：马上弹一条，确认通知权限和胶囊样式都正常 */

@@ -17,15 +17,17 @@ data class ReminderSession(
     val startMillis: Long,
     val endMillis: Long,
     val breakStartMillis: Long = 0L,
-    val isEvent: Boolean = false
+    val isEvent: Boolean = false,
+    val leadMinutes: Int = ReminderTiming.LEAD_MINUTES
 ) {
     fun onBreakAt(now: Long): Boolean = !isEvent && breakStartMillis > 0L &&
         now >= breakStartMillis && now < startMillis
     /** 下课后再多留一会儿，给「下课」一点缓冲 */
     val endSafe: Long get() = endMillis.coerceAtLeast(startMillis + 60_000L)
 
-    /** 统一课前 20 分钟开始，下课后短暂保留「已下课」。 */
-    fun activeAt(now: Long): Boolean = now >= startMillis - PRE_MS && now < endSafe + GRACE_MS
+    /** 课前按配置的提前分钟数开始，下课后短暂保留「已下课」。 */
+    fun activeAt(now: Long): Boolean =
+        now >= startMillis - ReminderTiming.preMs(leadMinutes) && now < endSafe + GRACE_MS
 
     companion object {
         const val PRE_MS = ReminderTiming.PRE_MS
@@ -76,14 +78,22 @@ internal object ReminderSessionCodec {
         put("endMillis", session.endMillis)
         put("breakStartMillis", session.breakStartMillis)
         put("isEvent", session.isEvent)
+        put("leadMinutes", session.leadMinutes)
     }.toString()
 
     fun decode(raw: String): ReminderSession? = runCatching {
         val obj = JSONObject(raw)
         val start = obj.optLong("startMillis", 0L)
         if (start <= 0L) return null
-        ReminderSession(obj.optInt("id", 0), obj.optString("course"), obj.optString("room"),
-            start, obj.optLong("endMillis", start + 45 * 60_000L),
-            obj.optLong("breakStartMillis", 0L), obj.optBoolean("isEvent", false))
+        ReminderSession(
+            id = obj.optInt("id", 0),
+            courseName = obj.optString("course"),
+            room = obj.optString("room"),
+            startMillis = start,
+            endMillis = obj.optLong("endMillis", start + 45 * 60_000L),
+            breakStartMillis = obj.optLong("breakStartMillis", 0L),
+            isEvent = obj.optBoolean("isEvent", false),
+            leadMinutes = obj.optInt("leadMinutes", ReminderTiming.LEAD_MINUTES)
+        )
     }.getOrNull()
 }

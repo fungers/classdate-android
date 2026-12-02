@@ -15,6 +15,10 @@ class ZhiXingApp : Application() {
 
     val gradeCache by lazy { com.zhixing.timetable.data.GradeCache(File(noBackupFilesDir, "grades")) }
 
+    val xgxtCache by lazy { com.zhixing.timetable.data.XgxtCache(File(noBackupFilesDir, "xgxt")) }
+
+    val xgxtClient by lazy { com.zhixing.timetable.network.XgxtClient() }
+
     val prefs: AppPrefs by lazy { AppPrefs(this) }
 
     val database: AppDatabase by lazy { AppDatabase.getInstance(this) }

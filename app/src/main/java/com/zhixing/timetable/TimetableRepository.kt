@@ -40,7 +40,11 @@ class TimetableRepository(
     val syncUpdates = updates.asSharedFlow()
 
     /** 与手动同步串行；锁内重新检查日期和账号，避免前台/后台重复登录。 */
-    suspend fun syncAutomatically(allowStale: Boolean = false, onCompleted: (com.zhixing.timetable.sync.SyncOutcome) -> Unit = {}): String? = syncMutex.withLock {
+    suspend fun syncAutomatically(
+        allowStale: Boolean = false,
+        onCompleted: (com.zhixing.timetable.sync.SyncOutcome) -> Unit = {},
+        afterTimetable: (suspend (JwglxtClient) -> Unit)? = null
+    ): String? = syncMutex.withLock {
         val owner = prefs.username.trim()
         val password = prefs.password
         if (owner.isBlank() || password.isBlank()) return@withLock null
@@ -53,7 +57,7 @@ class TimetableRepository(
             if (dailyDue) prefs.markDailySyncAttempt(owner, DailySyncPolicy.dateKey(now))
             prefs.markAutoSyncAttempt(owner, now)
         }
-        syncLocked(owner, password, currentOnly = true, onCompleted = onCompleted)
+        syncLocked(owner, password, currentOnly = true, onCompleted = onCompleted, afterTimetable = afterTimetable)
         owner
     }
 
@@ -74,7 +78,13 @@ class TimetableRepository(
         syncLocked(username, password)
     }
 
-    private suspend fun syncLocked(username: String, password: String, currentOnly: Boolean = false, onCompleted: (com.zhixing.timetable.sync.SyncOutcome) -> Unit = {}): TimetableFetchResult {
+    private suspend fun syncLocked(
+        username: String,
+        password: String,
+        currentOnly: Boolean = false,
+        onCompleted: (com.zhixing.timetable.sync.SyncOutcome) -> Unit = {},
+        afterTimetable: (suspend (JwglxtClient) -> Unit)? = null
+    ): TimetableFetchResult {
         if (username.isBlank()) throw SyncException("请输入学号")
         if (password.isBlank()) throw SyncException("请输入密码")
 
@@ -86,7 +96,12 @@ class TimetableRepository(
                 client.clearSession()
                 try {
                     client.login(username.trim(), password)
-                    client.fetchTimetable()
+                    val fetched = client.fetchTimetable()
+                    if (afterTimetable != null) {
+                        runCatching { afterTimetable(client) }
+                            .onFailure { if (it is CancellationException) throw it }
+                    }
+                    fetched
                 } finally { client.clearSession() }
             }
         } catch (e: CancellationException) {
@@ -152,13 +167,15 @@ class TimetableRepository(
         return changes
     }
 
-    /** 记住账号、学生信息、学期名，并在首次同步时估算开学日期 */
+    /** 记住账号、学生信息、学期名，并在首次同步或切换学期时按校历校准开学日期 */
     private fun rememberAccount(username: String, password: String, result: TimetableFetchResult) {
+        val previousSemester = prefs.semesterName.trim()
+        val newSemester = result.semesterName.trim()
         prefs.username = username
         prefs.password = password
         if (result.studentName.isNotBlank()) prefs.studentName = result.studentName
         if (result.className.isNotBlank()) prefs.className = result.className
-        if (result.semesterName.isNotBlank()) prefs.semesterName = result.semesterName
+        if (newSemester.isNotBlank()) prefs.semesterName = newSemester
         prefs.recordSync(username, System.currentTimeMillis())
 
         // 多账号：同步成功即写入账号列表，最近登录的排前面
@@ -173,10 +190,15 @@ class TimetableRepository(
         )
 
         if (prefs.semesterStart == 0L) {
-            prefs.semesterStart = WeekUtils.estimateSemesterStart(result.semesterName)
+            prefs.semesterStart = WeekUtils.estimateSemesterStart(newSemester)
                 .atStartOfDay(ZoneId.systemDefault())
                 .toInstant()
                 .toEpochMilli()
+        } else if (newSemester.isNotBlank() && previousSemester.isNotBlank() && newSemester != previousSemester) {
+            // 跨学期同步时，优先按内置校历自动切到新学期开学第一周周一
+            com.zhixing.timetable.util.SchoolCalendars.termForSemesterName(newSemester)?.start?.let { start ->
+                prefs.semesterStart = start.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            }
         }
     }
 

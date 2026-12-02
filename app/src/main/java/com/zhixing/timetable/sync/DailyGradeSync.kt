@@ -19,7 +19,12 @@ internal class DailyGradeSync(private val app: ZhiXingApp) {
         return app.prefs.hasCredentials() && now >= DailySyncPolicy.todayAtSeven(now) &&
             app.getSharedPreferences("grade_sync", Context.MODE_PRIVATE).getString(owner, "") != DailySyncPolicy.dateKey(now)
     }
-    suspend fun updateIfDue(): SyncOutcome? = mutex.withLock {
+    /**
+     * 执行每日成绩同步。
+     * @param existingClient 若早 7 点课表已登录教务，可直接复用该会话避免重复登录；
+     *                       调用方负责清理传入会话，内部不主动清它的 Cookie。
+     */
+    suspend fun updateIfDue(existingClient: JwglxtClient? = null): SyncOutcome? = mutex.withLock {
         withContext(Dispatchers.IO) {
             val owner = app.prefs.username.trim()
             val password = app.prefs.password
@@ -29,9 +34,10 @@ internal class DailyGradeSync(private val app: ZhiXingApp) {
             val prefs = app.getSharedPreferences("grade_sync", Context.MODE_PRIVATE)
             if (now < DailySyncPolicy.todayAtSeven(now) || prefs.getString(owner, "") == date) return@withContext null
             prefs.edit().putString(owner, date).apply()
-            val client = JwglxtClient()
+            val ownsClient = existingClient == null
+            val client = existingClient ?: JwglxtClient()
             try {
-                client.login(owner, password)
+                if (ownsClient) client.login(owner, password)
                 val result = client.fetchGradeOverview()
                 if (app.prefs.username.trim() != owner || app.prefs.password != password) return@withContext null
                 val previous = app.gradeCache.load(owner)
@@ -42,7 +48,7 @@ internal class DailyGradeSync(private val app: ZhiXingApp) {
                     result.currentTerm, result.coursesLoaded)
                 if (app.prefs.username.trim() == owner) runCatching { GradeChangeNotifier.show(app, owner, changes) }
                 SyncOutcome(changes.size, baseline = previous == null)
-            } finally { client.clearSession() }
+            } finally { if (ownsClient) client.clearSession() }
         }
     }
 }

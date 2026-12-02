@@ -140,14 +140,15 @@ object ClassReminder {
         endMillis: Long,
         silent: Boolean = false,
         breakStartMillis: Long = 0L,
-        isEvent: Boolean = false
+        isEvent: Boolean = false,
+        leadMinutes: Int = com.zhixing.timetable.AppPrefs(context).reminderLeadMinutes
     ) {
         ensureChannel(context)
         val now = System.currentTimeMillis()
         // 系统延迟投递的旧闹钟不能让已经结束的课程重新出现。
-        if (!ReminderSession(id, courseName, room, startMillis, endMillis).activeAt(now)) return
+        if (!ReminderSession(id, courseName, room, startMillis, endMillis, breakStartMillis, isEvent, leadMinutes).activeAt(now)) return
         val existing = LiveSessionStore(context).load()
-        // 正在上的课优先：下一节的「课前 20 分钟」闹钟经常落在上一节还在上时触发，
+        // 正在上的课优先：下一节的课前闹钟经常落在上一节还在上时触发，
         // 这种时候不能把胶囊抢过去，等下课那一刻的衔接广播再来换
         if (existing != null && !existing.isEvent && isEvent && existing.activeAt(now)) return
         if (existing != null && existing.isEvent == isEvent &&
@@ -162,7 +163,8 @@ object ClassReminder {
             startMillis = startMillis,
             endMillis = endMillis,
             breakStartMillis = breakStartMillis,
-            isEvent = isEvent
+            isEvent = isEvent,
+            leadMinutes = leadMinutes
         )
         LiveSessionStore(context).save(session)
 
@@ -176,16 +178,23 @@ object ClassReminder {
     }
 
     /** 通知内容的指纹：标题、正文、副标题、胶囊短字都算上 */
-    internal fun signatureOf(session: ReminderSession, now: Long): String {
-        val display = ReminderPresentation.describe(session, now)
+    internal fun signatureOf(
+        session: ReminderSession,
+        now: Long,
+        style: Int = ReminderPresentation.STYLE_COUNTDOWN
+    ): String {
+        val display = ReminderPresentation.describe(session, now, style)
         return "${session.id}|${display.title}|${display.text}|${display.subLine}|${display.shortText}"
     }
+
+    internal fun signatureOf(context: Context, session: ReminderSession, now: Long): String =
+        signatureOf(session, now, com.zhixing.timetable.AppPrefs(context).reminderStyle)
 
     /**
      * 按当前状态发布或更新胶囊。
      *
-     * 内容和上次一样、通知也还在时不重发：ColorOS 会把每次重发当成新内容展开流体云，
-     * 一节课每分钟一条就会弹个不停。状态真的变了（课前→上课→课间→下课）才发。
+     * 内容和上次一样、通知也还在时不重发：ColorOS 会把每次重发当成新内容展开流体云；
+     * 使用「上下课时间」模式时同一状态内文案不变，可彻底跳过重复发布。
      *
      * @return 这次是否真的发了通知
      */
@@ -193,7 +202,7 @@ object ClassReminder {
         if (!canPostNotifications(context)) return false
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
         val store = LiveSessionStore(context)
-        val signature = signatureOf(session, now)
+        val signature = signatureOf(context, session, now)
         val exists = runCatching {
             nm.activeNotifications?.any { it.id == session.id } == true
         }.getOrDefault(false)
@@ -207,11 +216,7 @@ object ClassReminder {
     }
 
     /**
-     * 按「现在这个时刻」构建流体云通知。
-     *
-     * - 课前：标题是课程名，副标题「08:00 上课」
-     * - 课中：副标题改成「09:40 下课」，文案用绝对时间，同一状态内不会变
-     * - 通知一直保留到下课之后，不再课前就自动消失
+     * 按「现在这个时刻」构建流体云通知，文案随用户选择的「倒计时 / 上下课时间」切换。
      */
     fun buildNotification(
         context: Context,
@@ -222,7 +227,8 @@ object ClassReminder {
         val startMillis = session.startMillis
         val endSafe = session.endSafe
         val started = now >= startMillis
-        val display = ReminderPresentation.describe(session, now)
+        val style = com.zhixing.timetable.AppPrefs(context).reminderStyle
+        val display = ReminderPresentation.describe(session, now, style)
         val title = display.title
         val text = display.text
         val subLine = display.subLine
@@ -261,22 +267,31 @@ object ClassReminder {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         ensureChannel(context)
 
+        val prefs = com.zhixing.timetable.AppPrefs(context)
         val now = System.currentTimeMillis()
-        val startMillis = now + LEAD_MINUTES * 60_000L
-        val text = "2教105"
-        // 测试通知与真实课前胶囊一致：短字显示地点。
+        val lead = prefs.reminderLeadMinutes
+        val startMillis = now + lead * 60_000L
+        val sample = ReminderSession(
+            id = TEST_NOTIFICATION_ID,
+            courseName = "大学英语Ⅲ",
+            room = "2教105",
+            startMillis = startMillis,
+            endMillis = startMillis + 40 * 60_000L,
+            leadMinutes = lead
+        )
+        val display = ReminderPresentation.describe(sample, now, prefs.reminderStyle)
         val builder = baseBuilder(
             context = context,
-            title = "大学英语Ⅲ",
-            text = text,
-            subText = "${LEAD_MINUTES}分上课",
+            title = display.title,
+            text = display.text,
+            subText = display.subLine,
             whenMillis = startMillis
         )
-        builder.setStyle(Notification.BigTextStyle().bigText(text))
+        builder.setStyle(Notification.BigTextStyle().bigText(display.text))
         applyLiveUpdate(
             builder = builder,
             dismissAfterMillis = 2 * 60_000L,
-            shortText = text.take(7),
+            shortText = display.shortText,
             anchorMillis = startMillis,
             showChronometer = false
         )

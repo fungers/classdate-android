@@ -135,15 +135,46 @@ class AppPrefs(context: Context) {
         get() = sp.getString(KEY_UPDATE_PROMPT_DATE, null)
         set(value) = sp.edit().putString(KEY_UPDATE_PROMPT_DATE, value).apply()
 
-    /** 上课前 20 分钟的胶囊提醒，默认开着 */
+    /** 上课前提醒开关，默认开着 */
     var reminderEnabled: Boolean
         get() = sp.getBoolean(KEY_REMINDER_ENABLED, true)
         set(value) = sp.edit().putBoolean(KEY_REMINDER_ENABLED, value).apply()
+
+    /** 上课前提前提醒分钟数：10 / 15 / 20（默认）/ 30 */
+    var reminderLeadMinutes: Int
+        get() = sp.getInt(KEY_REMINDER_LEAD_MINUTES, REMINDER_LEAD_DEFAULT)
+            .takeIf { it in REMINDER_LEAD_OPTIONS } ?: REMINDER_LEAD_DEFAULT
+        set(value) = sp.edit().putInt(
+            KEY_REMINDER_LEAD_MINUTES,
+            value.takeIf { it in REMINDER_LEAD_OPTIONS } ?: REMINDER_LEAD_DEFAULT
+        ).apply()
+
+    /** 流体云文案风格：0 倒计时（默认），1 上下课时间（同一状态文案不变） */
+    var reminderStyle: Int
+        get() = sp.getInt(KEY_REMINDER_STYLE, REMINDER_STYLE_COUNTDOWN)
+            .takeIf { it == REMINDER_STYLE_COUNTDOWN || it == REMINDER_STYLE_ABSOLUTE }
+            ?: REMINDER_STYLE_COUNTDOWN
+        set(value) = sp.edit().putInt(
+            KEY_REMINDER_STYLE,
+            if (value == REMINDER_STYLE_ABSOLUTE) REMINDER_STYLE_ABSOLUTE else REMINDER_STYLE_COUNTDOWN
+        ).apply()
 
     /** 已经排了闹钟的 requestCode 列表（逗号分隔），重排前先按它取消 */
     var pendingAlarmCodes: String
         get() = sp.getString(KEY_PENDING_ALARM_CODES, "") ?: ""
         set(value) = sp.edit().putString(KEY_PENDING_ALARM_CODES, value).apply()
+
+    /** 移除某个账号时清理它的同步元数据 */
+    fun clearAccountMeta(studentId: String) {
+        val owner = studentId.trim()
+        if (owner.isEmpty()) return
+        sp.edit()
+            .remove("last_sync_owner_$owner")
+            .remove("timetable_baseline_semester_$owner")
+            .remove("auto_sync_attempt_$owner")
+            .remove("daily_sync_attempt_$owner")
+            .apply()
+    }
 
     /* -------------------------------------------------------- 学工系统账号 */
 
@@ -283,9 +314,17 @@ class AppPrefs(context: Context) {
         const val KEY_FONT_SCALE = "font_scale"
         const val KEY_UPDATE_PROMPT_DATE = "update_prompt_date"
         const val KEY_REMINDER_ENABLED = "reminder_enabled"
+        const val KEY_REMINDER_LEAD_MINUTES = "reminder_lead_minutes"
+        const val KEY_REMINDER_STYLE = "reminder_style"
         const val KEY_PENDING_ALARM_CODES = "pending_alarm_codes"
         const val KEY_XGXT_USERNAME = "xgxt_username"
         const val KEY_XGXT_PASSWORD = "xgxt_password"
         const val KEY_ACCOUNTS = "accounts_json"
+
+        const val REMINDER_LEAD_DEFAULT = 20
+        val REMINDER_LEAD_OPTIONS = listOf(10, 15, 20, 30)
+
+        const val REMINDER_STYLE_COUNTDOWN = 0
+        const val REMINDER_STYLE_ABSOLUTE = 1
     }
 }

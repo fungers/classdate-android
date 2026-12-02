@@ -29,6 +29,8 @@ import com.zhixing.timetable.network.GradeLevel
 import com.zhixing.timetable.network.GradeOverviewParser
 import com.zhixing.timetable.network.GradeOrdering
 import com.zhixing.timetable.network.GradeSort
+import com.zhixing.timetable.network.GradeSummarizer
+import com.zhixing.timetable.util.ServerWindow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animate
@@ -67,6 +69,11 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
     var job by remember(ownerId) { mutableStateOf<Job?>(null) }
 
     fun refresh() {
+        if (ServerWindow.isClosed()) {
+            error = ServerWindow.CLOSED_MESSAGE
+            loading = false
+            return
+        }
         job?.cancel()
         job = scope.launch {
             loading = true
@@ -241,8 +248,8 @@ internal fun GradesScreen(
                     )
                 }
             } else {
-                val pending = filtered.count { it.unpublished }
-                Text("${filtered.size - pending} 条成绩 · $pending 门未出分", Modifier.padding(start = 18.dp, bottom = 10.dp), color = colors.onSurfaceVariant, fontSize = 12.sp)
+                val summary = remember(filtered) { GradeSummarizer.summarize(filtered) }
+                GradeSummaryBar(summary)
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 // 使用列表位移回弹，避免与系统拉伸效果叠加；标题、筛选和计数保持固定。
                 CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
@@ -283,6 +290,71 @@ internal fun GradesScreen(
             }
         }
     }
+}
+
+@Composable
+private fun GradeSummaryBar(summary: com.zhixing.timetable.network.GradeSummary) {
+    val colors = MaterialTheme.colorScheme
+    val creditsText = formatSummaryNumber(summary.earnedCredits, 1)
+    val gpaText = summary.weightedGpa?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "—"
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 8.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = colors.surfaceVariant.copy(alpha = 0.42f)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GradeMetricCell("已修学分", creditsText, colors.onSurface, Modifier.weight(1f))
+                GradeMetricCell("均绩估算", gpaText, colors.primary, Modifier.weight(1f))
+                GradeMetricCell(
+                    "未通过",
+                    "${summary.failedCount} 门",
+                    if (summary.failedCount > 0) colors.error else colors.onSurface,
+                    Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "${summary.publishedCount} 条成绩 · ${summary.pendingCount} 门未出分",
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = colors.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun GradeMetricCell(label: String, value: String, valueColor: Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(
+            label,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            value,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private fun formatSummaryNumber(value: Double, decimals: Int): String {
+    val rounded = String.format(java.util.Locale.US, "%.${decimals}f", value)
+    return rounded.trimEnd('0').trimEnd('.')
 }
 
 @Composable

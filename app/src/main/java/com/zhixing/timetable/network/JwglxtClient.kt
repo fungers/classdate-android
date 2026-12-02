@@ -69,7 +69,7 @@ class JwglxtClient(private val baseUrl: String = DEFAULT_BASE_URL) {
 
     private val cookieJar = MemoryCookieJar()
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = SharedHttp.client.newBuilder()
         .cookieJar(cookieJar)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)

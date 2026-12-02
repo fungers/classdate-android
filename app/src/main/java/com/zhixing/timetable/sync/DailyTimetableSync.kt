@@ -42,10 +42,28 @@ internal class DailyTimetableSync(private val app: ZhiXingApp) {
         val dailyDue = DailySyncPolicy.isDue(now, app.prefs.dailySyncAttempt(ownerAtStart), app.prefs.lastSyncFor(ownerAtStart)) || app.dailyGradeSync.isDue()
         var timetable: SyncOutcome? = null
         var grades: SyncOutcome? = null
+        var gradesAttempted = false
         try {
             withTimeoutOrNull(120_000L) {
                 timetable = SyncOutcome(failed = true)
-                val owner = app.repository.syncAutomatically(allowStale) { timetable = it } ?: run { timetable = null; return@withTimeoutOrNull }
+                val owner = app.repository.syncAutomatically(
+                    allowStale = allowStale,
+                    onCompleted = { timetable = it },
+                    afterTimetable = { loggedInClient ->
+                        // 复用同一次教务登录会话拉取成绩，省去第二次 RSA 登录
+                        if (app.dailyGradeSync.isDue()) {
+                            gradesAttempted = true
+                            grades = SyncOutcome(failed = true)
+                            grades = try {
+                                app.dailyGradeSync.updateIfDue(existingClient = loggedInClient)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                SyncOutcome(failed = true)
+                            }
+                        }
+                    }
+                ) ?: run { timetable = null; return@withTimeoutOrNull }
                 val courses = app.database.courseDao().getByOwner(owner)
                 if (app.prefs.username.trim() == owner) {
                     ClassReminderScheduler.reschedule(app, app.prefs, courses)
@@ -57,7 +75,7 @@ internal class DailyTimetableSync(private val app: ZhiXingApp) {
             timetable = SyncOutcome(failed = true)
         }
         try {
-            if (app.dailyGradeSync.isDue()) {
+            if (!gradesAttempted && app.dailyGradeSync.isDue()) {
                 grades = SyncOutcome(failed = true)
                 withTimeoutOrNull(120_000L) { grades = app.dailyGradeSync.updateIfDue() }
             }

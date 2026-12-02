@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -112,6 +113,8 @@ import com.zhixing.timetable.BuildConfig
 import com.zhixing.timetable.R
 import com.zhixing.timetable.SavedAccount
 import com.zhixing.timetable.network.UpdateInfo
+import com.zhixing.timetable.util.CourseSlot
+import com.zhixing.timetable.util.CourseSlots
 import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.WeekUtils
 import com.zhixing.timetable.vm.CourseItem
@@ -152,6 +155,10 @@ fun TimetableScreen(
     onSetSectionTimes: (List<SectionTime>) -> Unit,
     onFontScaleChange: (Float) -> Unit,
     onReminderChange: (Boolean) -> Unit,
+    onReminderLeadChange: (Int) -> Unit = {},
+    onReminderStyleChange: (Int) -> Unit = {},
+    onXgxtAccountChanged: () -> Unit = {},
+    onClearXgxtAccount: () -> Unit = {},
     onTestNotification: () -> Unit,
     onAddCourse: (NewCourseInput, (Boolean) -> Unit) -> Unit,
     onDeleteCourse: (Long) -> Unit
@@ -159,7 +166,7 @@ fun TimetableScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    var detailCourse by remember { mutableStateOf<CourseItem?>(null) }
+    var detailCourses by remember { mutableStateOf<List<CourseItem>>(emptyList()) }
     // 每点一次就换一次 key，弹层一定是全新打开的，不会因为同一门课状态没变而不显示
     var detailToken by remember { mutableStateOf(0) }
     // 点了哪个空白格（星期 to 节次），非空就弹「添加课程」
@@ -319,8 +326,8 @@ fun TimetableScreen(
                         } else {
                             WeekPager(
                                 state = state,
-                                onCourseClick = {
-                                    detailCourse = it
+                                onCourseClick = { slot ->
+                                    detailCourses = slot.allCourses
                                     detailToken++
                                 },
                                 onEmptyClick = { day, section -> addSlot = day to section },
@@ -362,6 +369,10 @@ fun TimetableScreen(
                     onSetSectionTimes = onSetSectionTimes,
                     onFontScaleChange = onFontScaleChange,
                     onReminderChange = onReminderChange,
+                    onReminderLeadChange = onReminderLeadChange,
+                    onReminderStyleChange = onReminderStyleChange,
+                    onXgxtAccountChanged = onXgxtAccountChanged,
+                    onClearXgxtAccount = onClearXgxtAccount,
                     onTestNotification = onTestNotification,
                     onUpdatePassword = {
                         closeSettings(afterClose = onUpdatePassword)
@@ -379,12 +390,16 @@ fun TimetableScreen(
             }
         }
 
-        SlidePage(visible = showXgxt, onClose = { showXgxt = false }) {
-            XgxtRoute(onBack = { showXgxt = false })
+        SlidePage(visible = showXgxt, onClose = { showXgxt = false; onXgxtAccountChanged() }) {
+            XgxtRoute(onBack = { showXgxt = false; onXgxtAccountChanged() })
         }
 
         SlidePage(visible = showCalendar, onClose = { showCalendar = false }) {
-            SchoolCalendarScreen(onBack = { showCalendar = false })
+            SchoolCalendarScreen(
+                onBack = { showCalendar = false },
+                currentSemesterStartMillis = state.semesterStartMillis,
+                onApplySemesterStart = onSetSemesterStart
+            )
         }
 
         SlidePage(visible = showUpdates, onClose = { showUpdates = false }) {
@@ -394,8 +409,8 @@ fun TimetableScreen(
             )
         }
 
-        // 设置页里操作完也会提示，snackbar 得跟着浮在上面
-        if (showSettings) {
+        // 设置页和校历页操作完也会提示，snackbar 得跟着浮在上面
+        if (showSettings || showCalendar) {
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
@@ -405,21 +420,21 @@ fun TimetableScreen(
         }
     }
 
-    detailCourse?.let { course ->
+    if (detailCourses.isNotEmpty()) {
         key(detailToken) {
             CourseDetailSheet(
-                course = course,
+                courses = detailCourses,
+                currentAccountId = state.currentAccountId,
                 sectionTimes = state.sectionTimes,
-                onDismiss = { detailCourse = null },
-                onEdit = if (course.isLocal && course.ownerId == state.currentAccountId) {
-                    { detailCourse = null; editingCourse = course }
-                } else null,
-                onDelete = if (course.isLocal) {
-                    {
-                        onDeleteCourse(course.id)
-                        detailCourse = null
-                    }
-                } else null
+                onDismiss = { detailCourses = emptyList() },
+                onEdit = { course ->
+                    detailCourses = emptyList()
+                    editingCourse = course
+                },
+                onDelete = { course ->
+                    onDeleteCourse(course.id)
+                    detailCourses = emptyList()
+                }
             )
         }
     }
@@ -802,7 +817,7 @@ private fun DayHeader(state: TimetableUiState, week: Int) {
 @Composable
 private fun WeekPager(
     state: TimetableUiState,
-    onCourseClick: (CourseItem) -> Unit,
+    onCourseClick: (CourseSlot) -> Unit,
     onEmptyClick: (Int, Int) -> Unit,
     onSelectWeek: (Int) -> Unit
 ) {
@@ -855,7 +870,7 @@ private fun WeekPager(
 private fun TimetableGrid(
     state: TimetableUiState,
     week: Int,
-    onCourseClick: (CourseItem) -> Unit,
+    onCourseClick: (CourseSlot) -> Unit,
     onEmptyClick: (Int, Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -962,16 +977,15 @@ private fun TimetableGrid(
                                 }
                             }
                     ) {
-                        val primaryCourses = remember(state.courses, day, week, state.showOtherWeek) {
+                        val courseSlots = remember(state.courses, day, week, state.showOtherWeek) {
                             val dayCourses = state.courses.filter { it.dayOfWeek == day }
-                            val candidates = if (state.showOtherWeek) dayCourses
-                                else dayCourses.filter { week in it.weeks }
-                            pickPrimaryCourses(candidates, week)
+                            CourseSlots.build(dayCourses, week, state.showOtherWeek)
                         }
 
                         // 同一时段挤了几门课也只画一门：一格塞两门会挤成竖排。
-                        // 选谁：本周的优先；都不是本周就算之后要上的、周次最近的。
-                        primaryCourses.forEach { course ->
+                        // 本周真冲突时右上角显示 +N 角标，点开详情可切换查看全部冲突项。
+                        courseSlots.forEach { slot ->
+                            val course = slot.primary
                             val top = sectionHeight * (course.startSection - 1)
                             val cardHeight =
                                 sectionHeight * (course.endSection - course.startSection + 1)
@@ -979,14 +993,15 @@ private fun TimetableGrid(
                                 Modifier
                                     .offset(y = top)
                                     .width(dayWidth)
-                                .height(cardHeight)
+                                    .height(cardHeight)
                                     .padding(horizontal = 2.dp, vertical = 2.dp)
                             ) {
                                 CourseCard(
                                     course = course,
                                     modifier = Modifier.fillMaxSize(),
                                     ghost = !course.weeks.contains(week),
-                                    onClick = { onCourseClick(course) }
+                                    conflictCount = slot.conflicts.size,
+                                    onClick = { onCourseClick(slot) }
                                 )
                             }
                         }
@@ -998,56 +1013,13 @@ private fun TimetableGrid(
     }
 }
 
-/**
- * 同一时段（节次区间有重叠）的多门课只留一门，避免一格塞两张卡挤成竖排。
- *
- * 挑法：本周正在上/要上的那门优先；都不是本周时，挑「之后要上的周次最近」的那门；
- * 全都已经上完了就挑离现在最近的那门。
- */
-private fun pickPrimaryCourses(courses: List<CourseItem>, week: Int): List<CourseItem> {
-    if (courses.size <= 1) return courses
-    val sorted = courses.sortedBy { it.startSection }
-    val picked = mutableListOf<CourseItem>()
-    var groupBest = sorted.first()
-    var groupEnd = groupBest.endSection
-    for (course in sorted.drop(1)) {
-        if (course.startSection <= groupEnd) {
-            groupEnd = maxOf(groupEnd, course.endSection)
-            groupBest = preferredCourse(groupBest, course, week)
-        } else {
-            picked.add(groupBest)
-            groupBest = course
-            groupEnd = course.endSection
-        }
-    }
-    picked.add(groupBest)
-    return picked
-}
-
-/** a、b 谁更该露脸 */
-private fun preferredCourse(a: CourseItem, b: CourseItem, week: Int): CourseItem {
-    val aInWeek = a.weeks.contains(week)
-    val bInWeek = b.weeks.contains(week)
-    if (aInWeek != bInWeek) return if (aInWeek) a else b
-    val aNext = a.weeks.filter { it > week }.minOrNull() ?: Int.MAX_VALUE
-    val bNext = b.weeks.filter { it > week }.minOrNull() ?: Int.MAX_VALUE
-    if (aNext != bNext) return if (aNext < bNext) a else b
-    val aPrev = a.weeks.filter { it < week }.maxOrNull() ?: Int.MIN_VALUE
-    val bPrev = b.weeks.filter { it < week }.maxOrNull() ?: Int.MIN_VALUE
-    if (aPrev != bPrev) return if (aPrev > bPrev) a else b
-    // 最后按课长、再按名字兜底，保证每次刷新结果稳定
-    val aSpan = a.endSection - a.startSection
-    val bSpan = b.endSection - b.startSection
-    if (aSpan != bSpan) return if (aSpan >= bSpan) a else b
-    return if (a.name <= b.name) a else b
-}
-
-/** 单张课程卡片；ghost=true 表示这是其他周的课，用浅色描边样式 */
+/** 单张课程卡片；ghost=true 表示这是其他周的课，用浅色描边样式；conflictCount>0 时右上角显示本周冲突角标 */
 @Composable
 private fun CourseCard(
     course: CourseItem,
     modifier: Modifier = Modifier,
     ghost: Boolean = false,
+    conflictCount: Int = 0,
     onClick: () -> Unit
 ) {
     val dark = LocalIsDarkTheme.current
@@ -1128,6 +1100,20 @@ private fun CourseCard(
                 )
             }
         }
+
+        if (conflictCount > 0 && !ghost) {
+            Text(
+                text = "+$conflictCount",
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .background(colors.error, RoundedCornerShape(5.dp))
+                    .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                fontSize = 7.sp,
+                lineHeight = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.onError
+            )
+        }
     }
 }
 
@@ -1185,19 +1171,22 @@ private fun EmptyTimetable(state: TimetableUiState, onRefresh: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CourseDetailSheet(
-    course: CourseItem,
+    courses: List<CourseItem>,
+    currentAccountId: String,
     sectionTimes: List<SectionTime>,
     onDismiss: () -> Unit,
-    onDelete: (() -> Unit)? = null,
-    onEdit: (() -> Unit)? = null
+    onDelete: (CourseItem) -> Unit,
+    onEdit: (CourseItem) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val editScope = rememberCoroutineScope()
-    var copiedText by remember { mutableStateOf<String?>(null) }
+    var selectedIndex by remember(courses) { mutableStateOf(0) }
+    val course = courses.getOrElse(selectedIndex) { courses.first() }
+    var copiedText by remember(course.id) { mutableStateOf<String?>(null) }
     // 删除要点两次，防止手滑把手动加的课删掉
-    var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDelete by remember(course.id) { mutableStateOf(false) }
     LaunchedEffect(copiedText) {
         if (copiedText != null) {
             kotlinx.coroutines.delay(1600)
@@ -1214,12 +1203,7 @@ private fun CourseDetailSheet(
         copiedText = value
     }
 
-    val weeks = course.weeks.sorted()
-    val weekLabel = if (weeks.isEmpty()) {
-        course.weeksRaw.ifBlank { "未标注周次" }
-    } else {
-        "第 ${weeks.first()} - ${weeks.last()} 周"
-    }
+    val weekLabel = WeekUtils.formatWeeks(course.weeks, course.weeksRaw)
     val startTime = course.customStartTime.ifBlank { sectionTimes.getOrNull(course.startSection - 1)?.start.orEmpty() }
     val endTime = course.customEndTime.ifBlank { sectionTimes.getOrNull(course.endSection - 1)?.end.orEmpty() }
     val sectionLabel = if (course.isEvent) {
@@ -1236,6 +1220,8 @@ private fun CourseDetailSheet(
             append(course.campus)
         }
     }
+    val canEdit = course.isLocal && course.ownerId == currentAccountId
+    val canDelete = course.isLocal
 
     ModalBottomSheet(
         modifier = Modifier.edgeBounce(clip = false),
@@ -1273,6 +1259,43 @@ private fun CourseDetailSheet(
             }
 
             Column(Modifier.padding(horizontal = 22.dp)) {
+                if (courses.size > 1) {
+                    Text(
+                        text = "本时段本周有 ${courses.size} 项安排",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.error
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        courses.forEachIndexed { idx, item ->
+                            val active = idx == selectedIndex
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) colors.primaryContainer else colors.surfaceVariant.copy(alpha = 0.6f))
+                                    .clickable { selectedIndex = idx }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = item.name,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) colors.primary else colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier
@@ -1323,22 +1346,22 @@ private fun CourseDetailSheet(
 
                 Spacer(Modifier.height(24.dp))
 
-                if (onEdit != null) {
+                if (canEdit) {
                     androidx.compose.material3.Button(
-                        onClick = { editScope.launch { sheetState.hide(); onEdit() } },
+                        onClick = { editScope.launch { sheetState.hide(); onEdit(course) } },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(14.dp)
                     ) { Text(if (course.isEvent) "编辑日程待办" else "编辑课程") }
                     Spacer(Modifier.height(8.dp))
                 }
-                if (onDelete != null) {
+                if (canDelete) {
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .height(44.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
-                                if (confirmDelete) onDelete() else confirmDelete = true
+                                if (confirmDelete) onDelete(course) else confirmDelete = true
                             },
                         contentAlignment = Alignment.Center
                     ) {

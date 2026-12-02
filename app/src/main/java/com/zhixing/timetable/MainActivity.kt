@@ -103,6 +103,10 @@ class MainActivity : ComponentActivity() {
                             onSetSectionTimes = viewModel::setSectionTimes,
                             onFontScaleChange = viewModel::setFontScale,
                             onReminderChange = viewModel::setReminderEnabled,
+                            onReminderLeadChange = viewModel::setReminderLeadMinutes,
+                            onReminderStyleChange = viewModel::setReminderStyle,
+                            onXgxtAccountChanged = viewModel::refreshXgxtAccount,
+                            onClearXgxtAccount = viewModel::clearXgxtAccount,
                             onTestNotification = viewModel::sendTestNotification,
                             onAddCourse = viewModel::addCourse,
                             onDeleteCourse = viewModel::deleteCourse

@@ -12,6 +12,12 @@ object ReminderTiming {
     const val PRE_MS = LEAD_MINUTES * 60_000L
     const val GRACE_MS = 2 * 60_000L
 
+    fun preMs(leadMinutes: Int = LEAD_MINUTES): Long =
+        leadMinutes.coerceIn(5, 60) * 60_000L
+
+    fun offsetMinutes(leadMinutes: Int = LEAD_MINUTES): List<Int> =
+        listOf(leadMinutes.coerceIn(5, 60), 5, 1, 0).distinct().sortedDescending()
+
     /** 只拆提醒，不改变课表卡片：连堂课每个节次各自上下课。 */
     fun sectionCourses(courses: List<CourseEntity>, sectionCount: Int): List<CourseEntity> =
         courses.flatMap { course ->
@@ -23,8 +29,8 @@ object ReminderTiming {
             }
         }.sortedBy { it.startSection }
 
-    fun breakStart(previousEnd: Long?, nextStart: Long): Long =
-        previousEnd?.takeIf { nextStart - it in 0..PRE_MS } ?: 0L
+    fun breakStart(previousEnd: Long?, nextStart: Long, leadMinutes: Int = LEAD_MINUTES): Long =
+        previousEnd?.takeIf { nextStart - it in 0..preMs(leadMinutes) } ?: 0L
 
     /** 连堂课从首节开始，一直算到末节结束；支持跨午夜。 */
     fun courseWindow(

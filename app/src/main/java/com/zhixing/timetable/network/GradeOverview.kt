@@ -80,3 +80,68 @@ object GradeOrdering {
             compareBy<GradeItem> { rank(it) == null }.thenByDescending { rank(it) }.then(semester))
     }
 }
+
+data class GradeSummary(
+    val earnedCredits: Double,
+    val weightedGpa: Double?,
+    val failedCount: Int,
+    val publishedCount: Int,
+    val pendingCount: Int
+)
+
+/**
+ * 成绩汇总（本地估算）：
+ * - 按「课程标识（缺失则去空白课名）+ 学年学期」合并正考与补考记录，避免同一门课补考后重复加学分或仍算挂科；
+ * - 已修学分仅累加通过的课程；均绩估算 = Σ(学分 × 绩点) / Σ学分，仅纳入有效数值学分和绩点。
+ */
+object GradeSummarizer {
+    private fun courseKey(item: GradeItem): String {
+        val id = item.courseId.trim().ifBlank { item.name.filterNot(Char::isWhitespace) }
+        return "${item.year}|${item.term}|$id"
+    }
+
+    fun summarize(items: List<GradeItem>): GradeSummary {
+        val published = items.filter { !it.unpublished }
+        val pendingCount = items.size - published.size
+        if (published.isEmpty()) {
+            return GradeSummary(0.0, null, 0, 0, pendingCount)
+        }
+
+        // 同课多次考试（如正考+补考）取最佳结果：优先通过，其次绩点更高
+        val bestByCourse = published.groupBy(::courseKey).values.map { records ->
+            records.maxWith(
+                compareBy<GradeItem> { !it.failed }
+                    .thenBy { it.gradePoint.toDoubleOrNull()?.takeIf(Double::isFinite) ?: -1.0 }
+                    .thenBy { it.score.toDoubleOrNull()?.takeIf(Double::isFinite) ?: -1.0 }
+            )
+        }
+
+        var earnedCredits = 0.0
+        var gpaCreditSum = 0.0
+        var gpaWeightedSum = 0.0
+        var failedCount = 0
+
+        bestByCourse.forEach { item ->
+            val credits = item.credits.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+            val gp = item.gradePoint.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+            if (item.failed) {
+                failedCount++
+            } else if (credits != null) {
+                earnedCredits += credits
+            }
+            if (credits != null && gp != null) {
+                gpaCreditSum += credits
+                gpaWeightedSum += credits * gp
+            }
+        }
+
+        val weightedGpa = if (gpaCreditSum > 0.0) gpaWeightedSum / gpaCreditSum else null
+        return GradeSummary(
+            earnedCredits = earnedCredits,
+            weightedGpa = weightedGpa,
+            failedCount = failedCount,
+            publishedCount = published.size,
+            pendingCount = pendingCount
+        )
+    }
+}

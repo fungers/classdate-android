@@ -50,9 +50,10 @@ class ClassLiveService : Service() {
         val now = System.currentTimeMillis()
         val store = LiveSessionStore(this)
         val exists = notificationExists(session.id)
+        val signature = ClassReminder.signatureOf(this, session, now)
         // 已经在前台、通知也还在、内容没变：只续看门狗，不再重发
         if (foregroundId == session.id && exists &&
-            store.loadSignature() == ClassReminder.signatureOf(session, now)
+            store.loadSignature() == signature
         ) {
             ClassReminderScheduler.armWatchdog(this)
             return START_STICKY
@@ -65,7 +66,7 @@ class ClassLiveService : Service() {
             return START_NOT_STICKY
         }
         foregroundId = session.id
-        store.saveSignature(ClassReminder.signatureOf(session, now))
+        store.saveSignature(signature)
         lastRefreshElapsed = android.os.SystemClock.elapsedRealtime()
         ReminderDiagnostics.record("foreground_started")
         handler.removeCallbacks(tick)
