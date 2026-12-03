@@ -118,6 +118,7 @@ fun SettingsScreen(
     onTestNotification: () -> Unit,
     onUpdatePassword: () -> Unit,
     onClearCache: () -> Unit,
+    onAutoCheckUpdateChange: (Boolean) -> Unit = {},
     onCheckUpdate: () -> Unit,
     onLogout: () -> Unit,
     onBackProgress: (Float) -> Unit = {}
@@ -377,9 +378,15 @@ fun SettingsScreen(
                     SettingsCard {
                         NavRow(
                             title = "清除课表缓存",
-                            onClick = { showClearConfirm = true }
+                            onClick = { showClearConfirm = true },
+                            showDivider = true
                         )
-                        ItemDivider()
+                        SwitchRow(
+                            title = "自动检测更新",
+                            checked = state.autoCheckUpdate,
+                            onCheckedChange = onAutoCheckUpdateChange,
+                            showDivider = true
+                        )
                         NavRow(
                             title = "检查更新",
                             subtitle = when {
@@ -387,9 +394,9 @@ fun SettingsScreen(
                                 state.updateDownloading -> "正在下载更新（${state.updateProgress}%）"
                                 else -> ""
                             },
-                            onClick = onCheckUpdate
+                            onClick = onCheckUpdate,
+                            showDivider = true
                         )
-                        ItemDivider()
                         NavRow(
                             title = "关于智行课程表",
                             onClick = { showAbout = true },

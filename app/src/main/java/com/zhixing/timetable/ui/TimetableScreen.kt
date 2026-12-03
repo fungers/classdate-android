@@ -147,6 +147,7 @@ fun TimetableScreen(
     onThemeChange: (Int) -> Unit,
     onConsumeMessage: () -> Unit,
     onCheckUpdate: () -> Unit,
+    onAutoCheckUpdateChange: (Boolean) -> Unit = {},
     onStartUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
     onShowSaturday: (Boolean) -> Unit,
@@ -378,6 +379,7 @@ fun TimetableScreen(
                         closeSettings(afterClose = onUpdatePassword)
                     },
                     onClearCache = onClearCache,
+                    onAutoCheckUpdateChange = onAutoCheckUpdateChange,
                     onCheckUpdate = onCheckUpdate,
                     onLogout = onLogout
                 )

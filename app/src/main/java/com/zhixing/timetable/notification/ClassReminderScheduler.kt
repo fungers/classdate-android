@@ -298,9 +298,12 @@ object ClassReminderScheduler {
         cancelLiveTick(context)
         cancelWatchdog(context)
         val store = LiveSessionStore(context)
-        store.load()?.let { context.getSystemService(android.app.NotificationManager::class.java)?.cancel(it.id) }
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        store.load()?.let { nm?.cancel(it.id) }
+        nm?.cancel(ClassReminder.LIVE_NOTIFICATION_ID)
         store.clear()
         context.stopService(Intent(context, ClassLiveService::class.java))
+        ClassReminder.cancelStaleLiveNotifications(context, keepId = null)
     }
 
     private fun liveSessionAt(

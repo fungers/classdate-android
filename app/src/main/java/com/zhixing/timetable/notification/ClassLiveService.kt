@@ -42,19 +42,21 @@ class ClassLiveService : Service() {
         ClassReminder.ensureChannel(this)
         val session = LiveSessionStore(this).load()
         if (session == null || !session.activeAt(System.currentTimeMillis())) {
-            shutdown(session?.id, cancelNotification = true)
+            shutdown(cancelNotification = true)
             return START_NOT_STICKY
         }
 
         val silent = intent?.getBooleanExtra(EXTRA_SILENT, true) ?: true
         val now = System.currentTimeMillis()
         val store = LiveSessionStore(this)
-        val exists = notificationExists(session.id)
+        val notifyId = ClassReminder.LIVE_NOTIFICATION_ID
+        val exists = notificationExists(notifyId)
         val signature = ClassReminder.signatureOf(this, session, now)
-        // 已经在前台、通知也还在、内容没变：只续看门狗，不再重发
-        if (foregroundId == session.id && exists &&
+        // 已经在前台、通知也还在、内容没变：只清残留并续看门狗，不再重发
+        if (foregroundId == notifyId && exists &&
             store.loadSignature() == signature
         ) {
+            ClassReminder.cancelStaleLiveNotifications(this, keepId = notifyId)
             ClassReminderScheduler.armWatchdog(this)
             return START_STICKY
         }
@@ -65,8 +67,9 @@ class ClassLiveService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        foregroundId = session.id
+        foregroundId = notifyId
         store.saveSignature(signature)
+        ClassReminder.cancelStaleLiveNotifications(this, keepId = notifyId)
         lastRefreshElapsed = android.os.SystemClock.elapsedRealtime()
         ReminderDiagnostics.record("foreground_started")
         handler.removeCallbacks(tick)
@@ -98,7 +101,7 @@ class ClassLiveService : Service() {
         val session = LiveSessionStore(this).load()
         val now = System.currentTimeMillis()
         if (session == null || !session.activeAt(now)) {
-            shutdown(session?.id, cancelNotification = true)
+            shutdown(cancelNotification = true)
             return 0L
         }
 
@@ -120,22 +123,28 @@ class ClassLiveService : Service() {
         return runCatching {
             if (Build.VERSION.SDK_INT >= 34) {
                 // Android 14 起必须显式给 type，清单里也声明了 specialUse
-                startForeground(session.id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                startForeground(
+                    ClassReminder.LIVE_NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
             } else {
-                startForeground(session.id, notification)
+                startForeground(ClassReminder.LIVE_NOTIFICATION_ID, notification)
             }
         }.onFailure { ReminderDiagnostics.record("foreground_failed", it) }.isSuccess
     }
 
-    private fun shutdown(notificationId: Int?, cancelNotification: Boolean) {
+    private fun shutdown(cancelNotification: Boolean) {
         handler.removeCallbacks(tick)
         ClassReminderScheduler.cancelLiveTick(this)
         ClassReminderScheduler.cancelWatchdog(this)
         LiveSessionStore(this).clear()
-        if (cancelNotification && notificationId != null) {
-            getSystemService(NotificationManager::class.java)?.cancel(notificationId)
-        }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        foregroundId = null
+        if (cancelNotification) {
+            getSystemService(NotificationManager::class.java)?.cancel(ClassReminder.LIVE_NOTIFICATION_ID)
+            ClassReminder.cancelStaleLiveNotifications(this, keepId = null)
+        }
         stopSelf()
     }
 

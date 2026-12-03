@@ -21,8 +21,10 @@ android {
         applicationId = "com.zhixing.timetable"
         minSdk = 26
         targetSdk = 34
-        versionCode = 118
-        versionName = "1.2.0"
+        versionCode = 119
+        versionName = "1.2.1"
+        // 只保留中文资源，去掉依赖库自带的几十种外语翻译
+        resourceConfigurations += listOf("zh", "zh-rCN")
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -55,8 +57,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // 轻微瘦身：仅裁剪第三方库未用到的代码与资源，规则中关闭混淆并完整保留本应用全部业务类
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

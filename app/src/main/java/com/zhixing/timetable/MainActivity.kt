@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
                             onThemeChange = viewModel::setThemeMode,
                             onConsumeMessage = viewModel::consumeMessage,
                             onCheckUpdate = { viewModel.checkUpdate(manual = true) },
+                            onAutoCheckUpdateChange = viewModel::setAutoCheckUpdate,
                             onStartUpdate = viewModel::startUpdate,
                             onDismissUpdate = viewModel::dismissUpdateDialog,
                             onShowSaturday = viewModel::setShowSaturday,

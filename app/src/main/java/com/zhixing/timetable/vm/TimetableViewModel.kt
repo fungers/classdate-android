@@ -100,6 +100,7 @@ data class TimetableUiState(
     /** 正在登录的学号，用于在快捷账号卡片上显示进度 */
     val loggingAccountId: String? = null,
     // 远程更新
+    val autoCheckUpdate: Boolean = false,
     val updateChecking: Boolean = false,
     val updateInfo: UpdateInfo? = null,
     val updateDialogVisible: Boolean = false,
@@ -189,6 +190,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             reminderEnabled = prefs.reminderEnabled,
             reminderLeadMinutes = prefs.reminderLeadMinutes,
             reminderStyle = prefs.reminderStyle,
+            autoCheckUpdate = prefs.autoCheckUpdate,
             xgxtUsername = prefs.xgxtUsername
         )
 
@@ -237,19 +239,30 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
 
-        // 每次启动静默检查一次更新（有新版本才弹窗）
-        if (prefs.hasCredentials()) {
+        // 仅在用户开启「自动检测更新」时，启动才静默检查更新（默认关闭）
+        if (prefs.hasCredentials() && prefs.autoCheckUpdate) {
             checkUpdate(manual = false)
         }
     }
 
     /* ------------------------------------------------------------ 远程更新 */
 
+    /** 开关启动自动检测更新；关闭后不自动弹更新提示，但侧边栏与设置仍可手动检查 */
+    fun setAutoCheckUpdate(enabled: Boolean) {
+        prefs.autoCheckUpdate = enabled
+        _state.update {
+            it.copy(
+                autoCheckUpdate = enabled,
+                message = if (enabled) "自动检测更新已打开" else "自动检测更新已关闭"
+            )
+        }
+    }
+
     /** 检查远程更新；manual=true 时无论结果如何都给提示 */
     fun checkUpdate(manual: Boolean = true) {
         if (_state.value.updateChecking || _state.value.updateDownloading) return
-        // 自动检查：今天已经关掉过一次弹窗，就不再打扰（手动点「检查更新」照常查）
-        if (!manual && prefs.updatePromptDate == todayKey()) return
+        // 自动检查：默认关闭，且今天已关过一次弹窗时不再打扰（手动点「检查更新」照常查）
+        if (!shouldCheckUpdate(manual, prefs.autoCheckUpdate, prefs.updatePromptDate, todayKey())) return
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
             _state.update { it.copy(updateChecking = true) }
@@ -849,5 +862,15 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     private fun millisToDate(millis: Long): LocalDate? {
         if (millis <= 0L) return null
         return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
+    }
+
+    companion object {
+        /** 手动检查始终允许；自动检查仅在用户打开开关且当日未关过更新弹窗时执行。 */
+        internal fun shouldCheckUpdate(
+            manual: Boolean,
+            autoEnabled: Boolean,
+            lastPromptDate: String?,
+            today: String
+        ): Boolean = manual || (autoEnabled && lastPromptDate != today)
     }
 }

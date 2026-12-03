@@ -39,6 +39,9 @@ object ClassReminder {
     /** 提前多少分钟提醒 */
     const val LEAD_MINUTES = ReminderTiming.LEAD_MINUTES
 
+    /** 所有课程与日程流体云共用同一个通知槽位，切课时原地覆盖，杜绝双流体云残留 */
+    const val LIVE_NOTIFICATION_ID = 9900
+
     /** 测试通知用固定 id，重复点只留一条 */
     const val TEST_NOTIFICATION_ID = 9901
 
@@ -153,8 +156,6 @@ object ClassReminder {
         if (existing != null && !existing.isEvent && isEvent && existing.activeAt(now)) return
         if (existing != null && existing.isEvent == isEvent &&
             now < existing.endSafe && existing.startMillis < startMillis) return
-        val nm = context.getSystemService(NotificationManager::class.java)
-        if (existing != null && existing.id != id) nm?.cancel(existing.id)
 
         val session = ReminderSession(
             id = id,
@@ -166,15 +167,44 @@ object ClassReminder {
             isEvent = isEvent,
             leadMinutes = leadMinutes
         )
+        val switchedSession = existing == null || existing.id != session.id
         LiveSessionStore(context).save(session)
 
-        // 服务没在跑时交给它首次发布，避免同一时刻发两次；服务在跑就地更新
-        if (ClassLiveService.isRunning()) {
-            postSession(context, session, now, silent)
-        } else if (!ClassLiveService.start(context, silent)) {
+        // 切课或服务未运行时统一走 ClassLiveService.start：
+        // 前台服务原地更新 LIVE_NOTIFICATION_ID 并按新课重新排分钟定时器，
+        // 避免旧前台通知 cancel 失败导致状态栏残留「已下课」双流体云。
+        if (switchedSession || !ClassLiveService.isRunning()) {
+            if (!ClassLiveService.start(context, silent)) {
+                postSession(context, session, now, silent)
+            }
+        } else {
             postSession(context, session, now, silent)
         }
+        cancelStaleLiveNotifications(context, keepId = LIVE_NOTIFICATION_ID)
         ClassReminderScheduler.continueSession(context, session, now)
+    }
+
+    /** 过滤出需要清理的多余课程提醒通知 ID（不动当前槽位与测试通知） */
+    internal fun staleLiveNotificationIds(
+        activeIds: Iterable<Int>,
+        keepId: Int? = LIVE_NOTIFICATION_ID
+    ): List<Int> = activeIds.filter { it != TEST_NOTIFICATION_ID && it != keepId }.distinct()
+
+    /** 清理本通知渠道里除 keepId 和测试通知以外的所有历史残留（兼容从老版本升级遗留的旧 ID 通知） */
+    fun cancelStaleLiveNotifications(context: Context, keepId: Int? = LIVE_NOTIFICATION_ID) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        val staleIds = runCatching {
+            val channelIds = nm.activeNotifications
+                ?.filter { notification ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        notification.notification?.channelId == CHANNEL_ID
+                    } else true
+                }
+                ?.map { it.id }
+                .orEmpty()
+            staleLiveNotificationIds(channelIds, keepId)
+        }.getOrDefault(emptyList())
+        staleIds.forEach { nm.cancel(it) }
     }
 
     /** 通知内容的指纹：标题、正文、副标题、胶囊短字都算上 */
@@ -204,14 +234,20 @@ object ClassReminder {
         val store = LiveSessionStore(context)
         val signature = signatureOf(context, session, now)
         val exists = runCatching {
-            nm.activeNotifications?.any { it.id == session.id } == true
+            nm.activeNotifications?.any { it.id == LIVE_NOTIFICATION_ID } == true
         }.getOrDefault(false)
-        if (exists && store.loadSignature() == signature) return false
+        if (exists && store.loadSignature() == signature) {
+            cancelStaleLiveNotifications(context, keepId = LIVE_NOTIFICATION_ID)
+            return false
+        }
 
         val posted = runCatching {
-            nm.notify(session.id, buildNotification(context, session, now, silent))
+            nm.notify(LIVE_NOTIFICATION_ID, buildNotification(context, session, now, silent))
         }.onFailure { ReminderDiagnostics.record("notify_failed", it) }.isSuccess
-        if (posted) store.saveSignature(signature)
+        if (posted) {
+            store.saveSignature(signature)
+            cancelStaleLiveNotifications(context, keepId = LIVE_NOTIFICATION_ID)
+        }
         return posted
     }
 
@@ -246,7 +282,8 @@ object ClassReminder {
             title = title,
             text = text,
             subText = subLine,
-            whenMillis = startMillis
+            whenMillis = startMillis,
+            onlyAlertOnce = silent
         )
         // 只留文字样式，不再挂进度条：ColorOS 展开后会多出一条横向进度条，用户不要
         builder.setStyle(Notification.BigTextStyle().bigText(text))
@@ -303,7 +340,8 @@ object ClassReminder {
         title: String,
         text: String,
         subText: String,
-        whenMillis: Long
+        whenMillis: Long,
+        onlyAlertOnce: Boolean = true
     ): Notification.Builder =
         Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_clock)
@@ -315,7 +353,7 @@ object ClassReminder {
             .setWhen(whenMillis)
             .setShowWhen(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(onlyAlertOnce)
             .setContentIntent(openAppIntent(context))
 
     /**

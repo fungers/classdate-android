@@ -69,7 +69,7 @@ class ClassReminderReceiver : BroadcastReceiver() {
                 }
                 ClassReminderScheduler.continueSession(context, session, now)
                 // 服务健康、通知也在：分钟检查由服务负责，闹钟只作备援。
-                if (ClassLiveService.isHealthy() && notificationExists(context, session.id)) return
+                if (ClassLiveService.isHealthy() && notificationExists(context, ClassReminder.LIVE_NOTIFICATION_ID)) return
                 // 服务被冻结或通知被清掉：服务还活着就补一条，没活着就让它重新发布
                 if (ClassLiveService.isRunning() || !ClassLiveService.start(context)) {
                     repostCapsule(context, session, now)

@@ -135,6 +135,11 @@ class AppPrefs(context: Context) {
         get() = sp.getString(KEY_UPDATE_PROMPT_DATE, null)
         set(value) = sp.edit().putString(KEY_UPDATE_PROMPT_DATE, value).apply()
 
+    /** 启动时是否自动检测更新，默认关闭；关闭后不再自动弹窗，但仍可从侧边栏或设置手动检查 */
+    var autoCheckUpdate: Boolean
+        get() = sp.getBoolean(KEY_AUTO_CHECK_UPDATE, false)
+        set(value) = sp.edit().putBoolean(KEY_AUTO_CHECK_UPDATE, value).apply()
+
     /** 上课前提醒开关，默认开着 */
     var reminderEnabled: Boolean
         get() = sp.getBoolean(KEY_REMINDER_ENABLED, true)
@@ -313,6 +318,7 @@ class AppPrefs(context: Context) {
         const val KEY_SECTION_TIMES = "section_times"
         const val KEY_FONT_SCALE = "font_scale"
         const val KEY_UPDATE_PROMPT_DATE = "update_prompt_date"
+        const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
         const val KEY_REMINDER_ENABLED = "reminder_enabled"
         const val KEY_REMINDER_LEAD_MINUTES = "reminder_lead_minutes"
         const val KEY_REMINDER_STYLE = "reminder_style"
