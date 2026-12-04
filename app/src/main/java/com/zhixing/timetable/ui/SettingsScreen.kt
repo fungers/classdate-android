@@ -178,7 +178,7 @@ fun SettingsScreen(
 
     // 系统侧滑返回：把手势进度实时抛给外层，设置页才能跟着手指往右走。
     // 提交（松手划过阈值）时进度流正常结束 → 关掉设置页；中途缩回去会取消，让外层弹回原位。
-    PredictiveBackHandler(enabled = !showSectionTimes) { progressFlow ->
+    PredictiveBackHandler(enabled = !showSectionTimes && !showAbout) { progressFlow ->
         try {
             progressFlow.collect { event -> onBackProgress(event.progress) }
             onBack()
@@ -197,6 +197,11 @@ fun SettingsScreen(
                 showSectionTimes = false
             }
         )
+        return
+    }
+
+    if (showAbout) {
+        AboutScreen(onBack = { showAbout = false })
         return
     }
 
@@ -467,10 +472,6 @@ fun SettingsScreen(
                 TextButton(onClick = { showClearConfirm = false }) { Text("取消") }
             }
         )
-    }
-
-    if (showAbout) {
-        AboutDialog(onDismiss = { showAbout = false })
     }
 
     if (showXgxtAccountDialog) {
@@ -911,58 +912,6 @@ private fun XgxtAccountDialog(
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") }
         }
-    )
-}
-
-/* ---------------------------------------------------------------- 关于页 */
-@Composable
-internal fun AboutDialog(onDismiss: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("知道了") }
-        },
-        title = {
-            Text("关于智行课程表", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        },
-        text = {
-            Column(Modifier.edgeBounce().verticalScroll(rememberScrollState())) {
-                Text(
-                    "版本 ${BuildConfig.VERSION_NAME}",
-                    fontSize = 12.sp,
-                    color = colors.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "智行课程表是一款本地课表工具，可登录广西职业师范学院教务系统，自动解析并同步个人课表，支持周课表查看、周次切换、离线缓存与浅色/深色主题。",
-                    fontSize = 12.5.sp,
-                    lineHeight = 19.sp,
-                    color = colors.onSurface
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "数据来源",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onSurface
-                )
-                Text(
-                    "jw.gxvnu.edu.cn（正方教务系统）",
-                    fontSize = 12.sp,
-                    color = colors.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "账号密码仅保存在本机，仅用于登录教务系统抓取课表；本应用不含广告、埋点与任何第三方统计。",
-                    fontSize = 11.sp,
-                    lineHeight = 17.sp,
-                    color = colors.onSurfaceVariant
-                )
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp)
     )
 }
 
