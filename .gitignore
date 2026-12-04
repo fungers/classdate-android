@@ -20,4 +20,5 @@ keystore.properties
 
 # 本地开发提示词与发布说明（含敏感信息，不入库）
 安卓app开发提示词.txt
+安卓app开发提示词.md
 更新.txt
