@@ -6,6 +6,7 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF)
 ![Compose](https://img.shields.io/badge/Compose-Material%203-4285F4)
 ![Version](https://img.shields.io/badge/version-1.2.1-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
 
 | 项目 | 信息 |
 | --- | --- |
@@ -30,6 +31,7 @@
 - [数据与隐私](#数据与隐私)
 - [版本记录](#版本记录)
 - [相关文档](#相关文档)
+- [许可证](#许可证)
 - [免责声明](#免责声明)
 
 ## 项目简介
@@ -241,6 +243,10 @@ keyPassword=你的密钥口令
 | [`docs/学工系统接口说明.md`](docs/学工系统接口说明.md) | 学工系统接口与字段说明 |
 | [`docs/timetable-change-reminders.md`](docs/timetable-change-reminders.md) | 教务变更提醒判定规则 |
 | [`docs/previews/`](docs/previews/) | 应用预览图 |
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE) 开源。
 
 ## 免责声明
 
