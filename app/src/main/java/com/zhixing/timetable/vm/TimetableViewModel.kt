@@ -422,7 +422,6 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         syncing = false
 
         prefs.switchAccount(account)
-        com.zhixing.timetable.sync.DailySyncScheduler.schedule(app)
         accountId.value = account.studentId
         _state.update {
             it.copy(
@@ -531,7 +530,6 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** 同步成功后同步界面状态 */
     private fun applySyncResult(result: TimetableFetchResult) {
-        com.zhixing.timetable.sync.DailySyncScheduler.schedule(app)
         val startDate = millisToDate(prefs.semesterStart)
         val currentWeek = if (startDate != null) WeekUtils.weekOf(startDate) else 1
         _state.update { state ->
@@ -718,7 +716,6 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         syncJob?.cancel()
         syncing = false
         repo.logout()
-        com.zhixing.timetable.sync.DailySyncScheduler.schedule(app)
         accountId.value = ""
         _state.update {
             it.copy(

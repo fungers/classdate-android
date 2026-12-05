@@ -10,18 +10,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** 与每日任务共用7点调度，但成绩的尝试记录独立，课表失败不会跳过成绩。 */
+/** 每天首次打开应用时自动同步成绩，与课表尝试记录独立，课表失败不会跳过成绩。 */
 internal class DailyGradeSync(private val app: ZhiXingApp) {
     private val mutex = Mutex()
     fun isDue(): Boolean {
         val now = System.currentTimeMillis()
         val owner = app.prefs.username.trim()
-        return app.prefs.hasCredentials() && now >= DailySyncPolicy.todayAtSeven(now) &&
+        return app.prefs.hasCredentials() && now >= DailySyncPolicy.todayStart(now) &&
             app.getSharedPreferences("grade_sync", Context.MODE_PRIVATE).getString(owner, "") != DailySyncPolicy.dateKey(now)
     }
     /**
      * 执行每日成绩同步。
-     * @param existingClient 若早 7 点课表已登录教务，可直接复用该会话避免重复登录；
+     * @param existingClient 若首次打开同步课表时已登录教务，可直接复用该会话避免重复登录；
      *                       调用方负责清理传入会话，内部不主动清它的 Cookie。
      */
     suspend fun updateIfDue(existingClient: JwglxtClient? = null): SyncOutcome? = mutex.withLock {
@@ -32,7 +32,7 @@ internal class DailyGradeSync(private val app: ZhiXingApp) {
             val now = System.currentTimeMillis()
             val date = DailySyncPolicy.dateKey(now)
             val prefs = app.getSharedPreferences("grade_sync", Context.MODE_PRIVATE)
-            if (now < DailySyncPolicy.todayAtSeven(now) || prefs.getString(owner, "") == date) return@withContext null
+            if (now < DailySyncPolicy.todayStart(now) || prefs.getString(owner, "") == date) return@withContext null
             prefs.edit().putString(owner, date).apply()
             val ownsClient = existingClient == null
             val client = existingClient ?: JwglxtClient()

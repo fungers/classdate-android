@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import com.zhixing.timetable.AppPrefs
 import com.zhixing.timetable.data.CourseEntity
+import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.WeekUtils
 import java.time.Instant
 import java.time.LocalDate
@@ -16,8 +17,9 @@ import java.time.ZoneId
  * 上课提醒的闹钟调度。
  *
  * 每次打开 App、课表刷新、改作息时间、开关提醒都会重排一遍：
- * 先取消上一批闹钟，再给未来 8 天里每一节有课的课排一个「上课前 20 分钟」的闹钟，
- * 最后补一个每天 00:10 的刷新闹钟，保证 App 几天没打开也照样提醒。
+ * 先取消上一批闹钟，再给未来 8 天里每一节有课的课排提醒闹钟；
+ * 若 8 天之后还有课，只在下一节真正有课的课前窗口补一个续排闹钟，
+ * 不在凌晨或无课时段唤醒手机。
  */
 object ClassReminderScheduler {
 
@@ -72,10 +74,9 @@ object ClassReminderScheduler {
 
         val semesterStart = prefs.semesterStart
         if (semesterStart <= 0L || courses.isEmpty()) {
+            cancelDailyRefresh(context, am)
             stopLiveSession(context)
             ReminderRecovery.cancel(context)
-            // 还没同步过课表，只留每日刷新，等课表来了自己补上
-            scheduleDailyRefresh(context, am)
             return
         }
 
@@ -185,11 +186,52 @@ object ClassReminderScheduler {
         }
 
         prefs.pendingAlarmCodes = codes.joinToString(",")
-        scheduleDailyRefresh(context, am)
+        val nextRefreshAt = nextClassRefreshAt(
+            now = now,
+            today = today,
+            startDate = startDate,
+            courses = courses,
+            sectionTimes = sectionTimes,
+            leadMinutes = leadMinutes
+        )
+        scheduleNextRefresh(context, am, nextRefreshAt)
         // 顺便看一下「现在」是不是正在某节课的窗口里：是的话把常驻服务拉起来
         syncLiveSession(context, prefs, courses, alertId)
         LiveSessionStore(context).load()?.let { recoveryTimes += it.endSafe + ReminderTiming.GRACE_MS }
         ReminderRecovery.schedule(context, ReminderRecoveryPolicy.nextAttempt(now, recoveryTimes))
+    }
+
+    /**
+     * 找出 8 天排程窗口之后的下一节真实课程，只在它课前窗口唤醒续排，
+     * 避免每天凌晨或无课日期空转叫醒手机。
+     */
+    internal fun nextClassRefreshAt(
+        now: Long,
+        today: LocalDate,
+        startDate: LocalDate,
+        courses: List<CourseEntity>,
+        sectionTimes: List<SectionTime>,
+        leadMinutes: Int = ReminderTiming.LEAD_MINUTES,
+        daysAhead: Int = DAYS_AHEAD,
+        searchDays: Int = 180,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Long? {
+        val preBufferMs = (leadMinutes.coerceIn(5, 60) + 2) * 60_000L
+        for (offset in daysAhead until daysAhead + searchDays) {
+            val date = today.plusDays(offset.toLong())
+            val week = WeekUtils.weekOf(startDate, date)
+            val dayCourses = courses.filter { course ->
+                course.dayOfWeek == date.dayOfWeek.value &&
+                    WeekUtils.csvToWeeks(course.weeks).contains(week)
+            }
+            if (dayCourses.isEmpty()) continue
+            val earliestStart = ReminderTiming.sectionCourses(dayCourses, sectionTimes.size)
+                .mapNotNull { ReminderTiming.courseWindow(date, it, sectionTimes, zone)?.first }
+                .minOrNull() ?: continue
+            val triggerAt = earliestStart - preBufferMs
+            if (triggerAt > now) return triggerAt
+        }
+        return null
     }
 
     /**
@@ -387,13 +429,11 @@ object ClassReminderScheduler {
             .onFailure { ReminderDiagnostics.record("alarm_failed", it) }
     }
 
-    private fun scheduleDailyRefresh(context: Context, am: AlarmManager) {
-        val nextRefresh = LocalDate.now()
-            .plusDays(1)
-            .atTime(0, 10)
-            .atZone(ZoneId.systemDefault())
-            .toInstant()
-            .toEpochMilli()
+    private fun scheduleNextRefresh(context: Context, am: AlarmManager, triggerAtMillis: Long?) {
+        if (triggerAtMillis == null) {
+            cancelDailyRefresh(context, am)
+            return
+        }
         val intent = Intent(context, ClassReminderReceiver::class.java)
             .setAction(ACTION_DAILY_REFRESH)
         val pending = PendingIntent.getBroadcast(
@@ -402,7 +442,7 @@ object ClassReminderScheduler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextRefresh, pending)
+        setAlarm(am, triggerAtMillis, pending)
     }
 
     private fun cancelDailyRefresh(context: Context, am: AlarmManager) {

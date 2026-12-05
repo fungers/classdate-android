@@ -49,18 +49,6 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <service android:name=".sync.DailySyncJobService"
-            android:permission="android.permission.BIND_JOB_SERVICE"
-            android:exported="true" />
-        <receiver android:name=".sync.DailySyncReceiver" android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-            </intent-filter>
-        </receiver>
-
         <service android:name=".notification.ReminderRecoveryJobService"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="true" />

@@ -1,30 +1,25 @@
 package com.zhixing.timetable.sync
 
-import android.app.job.JobParameters
-import android.app.job.JobService
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.zhixing.timetable.ZhiXingApp
 import com.zhixing.timetable.notification.ClassReminderScheduler
-import kotlinx.coroutines.cancel
+import com.zhixing.timetable.notification.DailySyncNotifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import com.zhixing.timetable.notification.DailySyncNotifier
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal class DailyTimetableSync(private val app: ZhiXingApp) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     fun onOpen() {
-        DailySyncScheduler.schedule(app)
         scope.launch {
-            try { updateIfDue(allowStale = true) } finally { DailySyncScheduler.schedule(app) }
+            updateIfDue(allowStale = true)
         }
     }
 
@@ -34,7 +29,7 @@ internal class DailyTimetableSync(private val app: ZhiXingApp) {
     private suspend fun updateLocked(allowStale: Boolean) {
         val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return
-        // 断网不消耗当天次数，等待网络恢复或下次打开。
+        // 断网不消耗当天次数，等待下次联网打开应用。
         if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return
         val ownerAtStart = app.prefs.username.trim()
@@ -89,38 +84,5 @@ internal class DailyTimetableSync(private val app: ZhiXingApp) {
                 summaries.edit().putString(ownerAtStart, date).apply()
             }
         }
-    }
-}
-
-class DailySyncJobService : JobService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var work: Job? = null
-
-    override fun onStartJob(params: JobParameters): Boolean {
-        val app = application as ZhiXingApp
-        work = scope.launch {
-            try { app.dailySync.updateIfDue() }
-            finally {
-                if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive == true) {
-                    val owner = app.prefs.username.trim()
-                    val waitingForNetwork = app.prefs.hasCredentials() && (DailySyncPolicy.isDue(
-                        System.currentTimeMillis(), app.prefs.dailySyncAttempt(owner), app.prefs.lastSyncFor(owner)) ||
-                        app.dailyGradeSync.isDue())
-                    jobFinished(params, waitingForNetwork)
-                    if (!waitingForNetwork) DailySyncScheduler.schedule(app)
-                }
-            }
-        }
-        return true
-    }
-
-    override fun onStopJob(params: JobParameters): Boolean {
-        work?.cancel()
-        return true
-    }
-
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
     }
 }

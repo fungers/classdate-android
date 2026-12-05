@@ -5,12 +5,12 @@
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF)
 ![Compose](https://img.shields.io/badge/Compose-Material%203-4285F4)
-![Version](https://img.shields.io/badge/version-1.2.2-blue)
+![Version](https://img.shields.io/badge/version-1.2.3-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 | 项目 | 信息 |
 | --- | --- |
-| 当前版本 | `1.2.2`（versionCode `120`） |
+| 当前版本 | `1.2.3`（versionCode `121`） |
 | 应用包名 | `com.zhixing.timetable` |
 | 系统要求 | Android 8.0（API 26）及以上 |
 | 编译配置 | `compileSdk 36` / `targetSdk 34` |
@@ -226,6 +226,7 @@ keyPassword=你的密钥口令
 
 | 版本 | 主要内容 |
 | --- | --- |
+| 1.2.3 | 移除非上课时间及凌晨 00:10 后台唤醒；每日课表与成绩自动刷新改为每天首次打开应用时触发，降低后台耗电。 |
 | 1.2.2 | 「设置-关于」改为独立页面，新增 GitHub 仓库入口与 Release 版本/发布时间/更新说明展示及当前版本对比。 |
 | 1.2.1 | 修复双流体云残留；新增默认关闭的自动检测更新开关；启用无混淆轻微瘦身。 |
 | 1.2.0 | 修复 5 项问题；优化校历、学工缓存和早 7 点登录；新增本周冲突切换、成绩汇总与提前提醒配置。 |

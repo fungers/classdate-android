@@ -1,37 +1,31 @@
 package com.zhixing.timetable.sync
 
+import com.zhixing.timetable.util.ServerWindow
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 
-/** 每个账号按本地日期去重；只有当天7点以后的成功同步才抵扣自动更新。 */
+/** 每个账号按本地日期去重；教务开放后（6点起）每天首次打开应用自动刷新一次。 */
 internal object DailySyncPolicy {
     fun dateKey(now: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toString()
 
-    fun todayAtSeven(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
-        Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atTime(LocalTime.of(7, 0))
+    fun todayStart(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
+        Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            .atTime(LocalTime.of(ServerWindow.CLOSED_TO_HOUR, 0))
             .atZone(zone).toInstant().toEpochMilli()
 
     fun isDue(now: Long, lastAttempt: String, lastSuccess: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
-        val start = todayAtSeven(now, zone)
+        val start = todayStart(now, zone)
         return now >= start && lastAttempt != dateKey(now, zone) && !(lastSuccess in start..now)
     }
 
-    /** 打开应用保留6小时刷新；失败后也间隔6小时，避免反复返回前台重复登录。 */
-    fun isDueOnOpen(now: Long, lastAttempt: String, lastSuccess: Long, lastAutoAttempt: Long,
-        zone: ZoneId = ZoneId.systemDefault()): Boolean {
-        if (isDue(now, lastAttempt, lastSuccess, zone)) return true
-        if (Instant.ofEpochMilli(now).atZone(zone).hour < 6) return false
-        val sixHours = 6 * 60 * 60_000L
-        return (lastSuccess == 0L || now - lastSuccess >= sixHours) &&
-            (lastAutoAttempt == 0L || now - lastAutoAttempt >= sixHours)
-    }
-
-    fun nextRun(now: Long, lastAttempt: String, lastSuccess: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
-        val start = todayAtSeven(now, zone)
-        if (now < start || isDue(now, lastAttempt, lastSuccess, zone)) return start
-        return Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1)
-            .atTime(7, 0).atZone(zone).toInstant().toEpochMilli()
-    }
+    /** 仅每天首次打开应用（教务开放后）自动刷新一次，同一天不再重复登录。 */
+    fun isDueOnOpen(
+        now: Long,
+        lastAttempt: String,
+        lastSuccess: Long,
+        @Suppress("UNUSED_PARAMETER") lastAutoAttempt: Long = 0L,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Boolean = isDue(now, lastAttempt, lastSuccess, zone)
 }

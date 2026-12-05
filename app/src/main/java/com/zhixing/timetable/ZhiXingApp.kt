@@ -34,7 +34,7 @@ class ZhiXingApp : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs.migrateSyncTimestamp()
-        com.zhixing.timetable.sync.DailySyncScheduler.schedule(this)
+        com.zhixing.timetable.sync.DailySyncScheduler.cancel(this)
         cleanupUpdatePackagesAfterUpgrade()
     }
 

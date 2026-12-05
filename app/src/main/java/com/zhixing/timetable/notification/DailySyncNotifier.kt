@@ -22,7 +22,7 @@ object DailySyncNotifier {
     fun show(context: Context, owner: String, timetable: SyncOutcome?, grades: SyncOutcome?) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "每日同步结果", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "每天7点任务结束后汇总课表和成绩的同步结果"
+            description = "每天首次打开应用自动同步课表和成绩后的结果汇总"
         })
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
