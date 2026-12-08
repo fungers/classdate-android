@@ -5,12 +5,12 @@
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF)
 ![Compose](https://img.shields.io/badge/Compose-Material%203-4285F4)
-![Version](https://img.shields.io/badge/version-1.2.5-blue)
+![Version](https://img.shields.io/badge/version-1.2.6-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 | 项目 | 信息 |
 | --- | --- |
-| 当前版本 | `1.2.5`（versionCode `123`） |
+| 当前版本 | `1.2.6`（versionCode `124`） |
 | 应用包名 | `com.zhixing.timetable` |
 | 系统要求 | Android 8.0（API 26）及以上 |
 | 编译配置 | `compileSdk 36` / `targetSdk 34` |
@@ -246,6 +246,7 @@ keyPassword=你的密钥口令
 
 | 版本 | 主要内容 |
 | --- | --- |
+| 1.2.6 | 更新弹窗「稍后」旁新增「备用更新」按钮，支持一键改走 OSS 备用通道下载安装。 |
 | 1.2.5 | 全自动云构建发版与客户端双通道远程更新测试版。 |
 | 1.2.4 | 自动刷新改为早/中/晚三时段首次打开触发；远程更新与日志展示接入 GitHub Releases 主通道（失败自动回退 OSS）；推送 `main` 自动云端签名构建并发布 Release。 |
 | 1.2.3 | 移除非上课时间及凌晨 00:10 后台唤醒；每日课表与成绩自动刷新改为每天首次打开应用时触发，降低后台耗电。 |

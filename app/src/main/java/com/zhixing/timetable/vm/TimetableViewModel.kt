@@ -314,6 +314,26 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     /** 先要安装权限 → 下载更新包 → 改名 APK → 拉起系统安装器 */
     fun startUpdate() {
         val info = _state.value.updateInfo ?: return
+        runUpdateDownload(errorPrefix = "下载更新失败") { info }
+    }
+
+    /** 改走 OSS 备用更新源拉取清单并下载安装 */
+    fun startBackupUpdate() {
+        if (BuildConfig.UPDATE_MANIFEST_URL.isBlank()) {
+            _state.update { it.copy(message = "未配置备用更新源") }
+            return
+        }
+        runUpdateDownload(errorPrefix = "备用更新失败") {
+            val backup = UpdateChecker.fetch(BuildConfig.UPDATE_MANIFEST_URL)
+            if (!UpdateChecker.isNewer(backup.version, BuildConfig.VERSION_NAME)) {
+                error("备用更新源暂未同步到新版本（当前为 v${backup.version}）")
+            }
+            _state.update { it.copy(updateInfo = backup) }
+            backup
+        }
+    }
+
+    private fun runUpdateDownload(errorPrefix: String, resolveInfo: suspend () -> UpdateInfo) {
         if (_state.value.updateDownloading) return
         // 没「安装未知应用」权限就先跳授权页，权限拿到了再回来点，别先下大包
         if (!UpdateInstaller.ensureInstallPermission(getApplication())) {
@@ -327,10 +347,11 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _state.update { it.copy(updateDownloading = true, updateProgress = 0) }
             try {
+                val target = withContext(Dispatchers.IO) { resolveInfo() }
                 val apk = UpdateInstaller.download(
                     getApplication(),
-                    info.downloadUrl,
-                    info.version
+                    target.downloadUrl,
+                    target.version
                 ) { percent ->
                     _state.update { it.copy(updateProgress = percent) }
                 }
@@ -350,7 +371,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 _state.update {
                     it.copy(
                         updateDownloading = false,
-                        message = "下载更新失败：${e.message ?: "网络异常"}"
+                        message = "$errorPrefix：${e.message ?: "网络异常"}"
                     )
                 }
             }

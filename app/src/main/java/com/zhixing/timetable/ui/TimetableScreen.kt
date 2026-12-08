@@ -113,6 +113,7 @@ import com.zhixing.timetable.BuildConfig
 import com.zhixing.timetable.R
 import com.zhixing.timetable.SavedAccount
 import com.zhixing.timetable.network.UpdateInfo
+import com.zhixing.timetable.network.UpdateSource
 import com.zhixing.timetable.util.CourseSlot
 import com.zhixing.timetable.util.CourseSlots
 import com.zhixing.timetable.util.SectionTime
@@ -149,6 +150,7 @@ fun TimetableScreen(
     onCheckUpdate: () -> Unit,
     onAutoCheckUpdateChange: (Boolean) -> Unit = {},
     onStartUpdate: () -> Unit,
+    onStartBackupUpdate: () -> Unit = {},
     onPromptUpdate: (UpdateInfo) -> Unit = {},
     onDismissUpdate: () -> Unit,
     onShowSaturday: (Boolean) -> Unit,
@@ -478,6 +480,7 @@ fun TimetableScreen(
             downloading = state.updateDownloading,
             progress = state.updateProgress,
             onStart = onStartUpdate,
+            onStartBackup = onStartBackupUpdate,
             onDismiss = onDismissUpdate
         )
     }
@@ -1434,6 +1437,7 @@ private fun UpdateDialog(
     downloading: Boolean,
     progress: Int,
     onStart: () -> Unit,
+    onStartBackup: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1445,7 +1449,12 @@ private fun UpdateDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !downloading) { Text("稍后") }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onDismiss, enabled = !downloading) { Text("稍后") }
+                if (info.source != UpdateSource.OSS_BACKUP && BuildConfig.UPDATE_MANIFEST_URL.isNotBlank()) {
+                    TextButton(onClick = onStartBackup, enabled = !downloading) { Text("备用更新") }
+                }
+            }
         },
         title = {
             Text(
