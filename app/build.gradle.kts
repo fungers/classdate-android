@@ -12,6 +12,21 @@ val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
+val releaseStoreFilePath = (System.getenv("XZD_KEYSTORE_FILE")
+    ?: keystoreProps.getProperty("storeFile")
+    ?: "D:/KEDF/APK签名密钥/xfen.jks").trim()
+val releaseStorePassword = (keystoreProps.getProperty("storePassword")
+    ?: System.getenv("XZD_STORE_PASSWORD")
+    ?: "").trim()
+val releaseKeyAlias = (keystoreProps.getProperty("keyAlias")
+    ?: System.getenv("XZD_KEY_ALIAS")
+    ?: "").trim().ifEmpty { "xfen" }
+val releaseKeyPassword = (keystoreProps.getProperty("keyPassword")
+    ?: System.getenv("XZD_KEY_PASSWORD")
+    ?: "").trim()
+val hasReleaseSigning = releaseStorePassword.isNotBlank() &&
+    releaseKeyPassword.isNotBlank() &&
+    file(releaseStoreFilePath).exists()
 
 android {
     namespace = "com.zhixing.timetable"
@@ -21,8 +36,8 @@ android {
         applicationId = "com.zhixing.timetable"
         minSdk = 26
         targetSdk = 34
-        versionCode = 121
-        versionName = "1.2.3"
+        versionCode = 122
+        versionName = "1.2.4"
         // 只保留中文资源，去掉依赖库自带的几十种外语翻译
         resourceConfigurations += listOf("zh", "zh-rCN")
         vectorDrawables {
@@ -38,17 +53,15 @@ android {
         buildConfig = true
     }
 
-    // 正式签名（使用用户提供的 xfen.jks）
+    // 正式签名（优先本地 keystore.properties / xfen.jks，云构建由环境变量提供）
     signingConfigs {
         create("release") {
-            storeFile = file("D:/KEDF/APK签名密钥/xfen.jks")
-            storePassword = keystoreProps.getProperty("storePassword")
-                ?: System.getenv("XZD_STORE_PASSWORD")
-                ?: ""
-            keyAlias = keystoreProps.getProperty("keyAlias") ?: "xfen"
-            keyPassword = keystoreProps.getProperty("keyPassword")
-                ?: System.getenv("XZD_KEY_PASSWORD")
-                ?: ""
+            if (hasReleaseSigning) {
+                storeFile = file(releaseStoreFilePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
             enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true
@@ -60,7 +73,9 @@ android {
             // 轻微瘦身：仅裁剪第三方库未用到的代码与资源，规则中关闭混淆并完整保留本应用全部业务类
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

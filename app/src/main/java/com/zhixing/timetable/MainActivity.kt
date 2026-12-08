@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
                             onCheckUpdate = { viewModel.checkUpdate(manual = true) },
                             onAutoCheckUpdateChange = viewModel::setAutoCheckUpdate,
                             onStartUpdate = viewModel::startUpdate,
+                            onPromptUpdate = viewModel::promptUpdate,
                             onDismissUpdate = viewModel::dismissUpdateDialog,
                             onShowSaturday = viewModel::setShowSaturday,
                             onShowSunday = viewModel::setShowSunday,

@@ -149,6 +149,7 @@ fun TimetableScreen(
     onCheckUpdate: () -> Unit,
     onAutoCheckUpdateChange: (Boolean) -> Unit = {},
     onStartUpdate: () -> Unit,
+    onPromptUpdate: (UpdateInfo) -> Unit = {},
     onDismissUpdate: () -> Unit,
     onShowSaturday: (Boolean) -> Unit,
     onShowSunday: (Boolean) -> Unit,
@@ -381,6 +382,7 @@ fun TimetableScreen(
                     onClearCache = onClearCache,
                     onAutoCheckUpdateChange = onAutoCheckUpdateChange,
                     onCheckUpdate = onCheckUpdate,
+                    onRequestUpdate = onPromptUpdate,
                     onLogout = onLogout
                 )
             }
@@ -1454,11 +1456,24 @@ private fun UpdateDialog(
         },
         text = {
             Column(Modifier.edgeBounce().verticalScroll(rememberScrollState())) {
+                val metaParts = buildList {
+                    add("当前版本 v${BuildConfig.VERSION_NAME}")
+                    add("来源：${info.source.label}")
+                    if (info.publishedAt.isNotBlank()) add(info.publishedAt)
+                }
                 Text(
-                    text = "当前版本 v${BuildConfig.VERSION_NAME}",
-                    fontSize = 12.sp,
+                    text = metaParts.joinToString(" · "),
+                    fontSize = 11.5.sp,
                     color = colors.onSurfaceVariant
                 )
+                if (!info.fallbackReason.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "GitHub 主通道暂不可用，已自动切换至备用更新源",
+                        fontSize = 11.sp,
+                        color = colors.primary
+                    )
+                }
                 if (info.notes.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -1483,7 +1498,7 @@ private fun UpdateDialog(
                     )
                 } else {
                     Text(
-                        text = "安装包下载完成后会自动改名为 APK 并跳转系统安装器，请在系统弹窗中确认安装。",
+                        text = "安装包下载并校验完成后会自动打开系统安装器，请在系统弹窗中确认安装。",
                         fontSize = 11.5.sp,
                         lineHeight = 17.sp,
                         color = colors.onSurfaceVariant

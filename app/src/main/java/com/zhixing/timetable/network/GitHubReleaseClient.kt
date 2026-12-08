@@ -17,7 +17,10 @@ data class GitHubRelease(
     val publishedAt: String,
     val body: String,
     val htmlUrl: String,
-    val isPrerelease: Boolean = false
+    val isPrerelease: Boolean = false,
+    val apkDownloadUrl: String = "",
+    val apkAssetName: String = "",
+    val apkSizeBytes: Long = 0L
 )
 
 /** 线上 Release 与当前安装版本的比较结果 */
@@ -79,6 +82,26 @@ object GitHubReleaseClient {
         }
     }
 
+    /** 获取最新正式版 Release 作为应用更新清单（优先用于主更新通道）。 */
+    fun fetchLatestUpdate(apiUrl: String = RELEASES_API_URL): UpdateInfo {
+        val latest = selectLatestRelease(fetchReleases(apiUrl))
+            ?: error("GitHub 仓库暂无可用的 Release 版本")
+        if (latest.version.isBlank()) {
+            error("最新 GitHub Release 未包含有效版本号")
+        }
+        if (latest.apkDownloadUrl.isBlank()) {
+            error("最新 GitHub Release 未附带可下载的 APK 安装包")
+        }
+        return UpdateInfo(
+            version = latest.version,
+            downloadUrl = latest.apkDownloadUrl,
+            notes = formatNotes(latest.body),
+            source = UpdateSource.GITHUB_RELEASE,
+            publishedAt = formatPublishedAt(latest.publishedAt),
+            releasePageUrl = latest.htmlUrl
+        )
+    }
+
     /** 规范化版本号：去除空白与前导 v/V（如 "v1.2.2" -> "1.2.2"）。 */
     fun normalizeVersion(raw: String): String = raw
         .trim()
@@ -127,6 +150,7 @@ object GitHubReleaseClient {
             val body = obj.optNonNullString("body")
             val htmlUrl = obj.optNonNullString("html_url").ifBlank { RELEASES_PAGE_URL }
             val prerelease = obj.optBoolean("prerelease", false)
+            val asset = extractApkAsset(obj.optJSONArray("assets"))
 
             result.add(
                 GitHubRelease(
@@ -136,7 +160,10 @@ object GitHubReleaseClient {
                     publishedAt = publishedAt,
                     body = body,
                     htmlUrl = htmlUrl,
-                    isPrerelease = prerelease
+                    isPrerelease = prerelease,
+                    apkDownloadUrl = asset.url,
+                    apkAssetName = asset.name,
+                    apkSizeBytes = asset.sizeBytes
                 )
             )
         }
@@ -157,14 +184,53 @@ object GitHubReleaseClient {
         }.getOrElse { trimmed }
     }
 
-    /** 规范化更新说明文本，处理换行与空内容兜底。 */
+    /** 规范化更新说明文本，温和去除常见 Markdown 标记并做空内容兜底。 */
     fun formatNotes(body: String): String {
-        val normalized = body
+        val cleaned = body
             .replace("\r\n", "\n")
             .replace('\r', '\n')
+            .lines()
+            .joinToString("\n") { rawLine ->
+                val trimmedLine = rawLine.trimEnd()
+                val withoutHeading = trimmedLine.replace(Regex("^#{1,6}\\s+"), "")
+                val normalizedBullet = withoutHeading.replace(Regex("^(\\s*)[-*]\\s+"), "$1• ")
+                normalizedBullet
+                    .replace("**", "")
+                    .replace("`", "")
+            }
             .trim()
             .replace(MULTI_BLANK_LINES, "\n\n")
-        return normalized.ifEmpty { "暂无更新说明" }
+        return cleaned.ifEmpty { "暂无更新说明" }
+    }
+
+    private data class ReleaseAssetMatch(
+        val name: String = "",
+        val url: String = "",
+        val sizeBytes: Long = 0L
+    )
+
+    private fun extractApkAsset(assets: JSONArray?): ReleaseAssetMatch {
+        if (assets == null || assets.length() == 0) return ReleaseAssetMatch()
+        var fallbackAnyApk: ReleaseAssetMatch? = null
+        var fallbackZip: ReleaseAssetMatch? = null
+        for (i in 0 until assets.length()) {
+            val item = assets.optJSONObject(i) ?: continue
+            val url = item.optNonNullString("browser_download_url")
+            if (!url.startsWith("http://") && !url.startsWith("https://")) continue
+            val name = item.optNonNullString("name")
+            val lower = name.lowercase()
+            val size = item.optLong("size", 0L).coerceAtLeast(0L)
+            val match = ReleaseAssetMatch(name = name, url = url, sizeBytes = size)
+            if (lower.endsWith(".apk")) {
+                if (!lower.contains("unsigned") && !lower.contains("debug")) {
+                    return match
+                }
+                if (fallbackAnyApk == null) fallbackAnyApk = match
+            } else if (lower.endsWith(".zip") && fallbackZip == null) {
+                fallbackZip = match
+            }
+        }
+        return fallbackAnyApk ?: fallbackZip ?: ReleaseAssetMatch()
     }
 
     private fun parseNumericParts(version: String): List<Int> = version

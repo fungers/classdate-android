@@ -10,18 +10,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** 每天首次打开应用时自动同步成绩，与课表尝试记录独立，课表失败不会跳过成绩。 */
+/** 每个时段（早/12点/18点）首次打开应用时自动同步成绩，与课表尝试记录独立，课表失败不会跳过成绩。 */
 internal class DailyGradeSync(private val app: ZhiXingApp) {
     private val mutex = Mutex()
     fun isDue(): Boolean {
         val now = System.currentTimeMillis()
         val owner = app.prefs.username.trim()
-        return app.prefs.hasCredentials() && now >= DailySyncPolicy.todayStart(now) &&
-            app.getSharedPreferences("grade_sync", Context.MODE_PRIVATE).getString(owner, "") != DailySyncPolicy.dateKey(now)
+        val slotKey = DailySyncPolicy.slotKey(now) ?: return false
+        return app.prefs.hasCredentials() &&
+            app.getSharedPreferences("grade_sync", Context.MODE_PRIVATE).getString(owner, "") != slotKey
     }
     /**
-     * 执行每日成绩同步。
-     * @param existingClient 若首次打开同步课表时已登录教务，可直接复用该会话避免重复登录；
+     * 执行分时段成绩同步。
+     * @param existingClient 若该时段首次打开同步课表时已登录教务，可直接复用该会话避免重复登录；
      *                       调用方负责清理传入会话，内部不主动清它的 Cookie。
      */
     suspend fun updateIfDue(existingClient: JwglxtClient? = null): SyncOutcome? = mutex.withLock {
@@ -30,10 +31,10 @@ internal class DailyGradeSync(private val app: ZhiXingApp) {
             val password = app.prefs.password
             if (owner.isBlank() || password.isBlank()) return@withContext null
             val now = System.currentTimeMillis()
-            val date = DailySyncPolicy.dateKey(now)
+            val slotKey = DailySyncPolicy.slotKey(now) ?: return@withContext null
             val prefs = app.getSharedPreferences("grade_sync", Context.MODE_PRIVATE)
-            if (now < DailySyncPolicy.todayStart(now) || prefs.getString(owner, "") == date) return@withContext null
-            prefs.edit().putString(owner, date).apply()
+            if (prefs.getString(owner, "") == slotKey) return@withContext null
+            prefs.edit().putString(owner, slotKey).apply()
             val ownsClient = existingClient == null
             val client = existingClient ?: JwglxtClient()
             try {

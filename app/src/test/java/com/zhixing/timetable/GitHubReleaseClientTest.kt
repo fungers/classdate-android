@@ -3,6 +3,7 @@ package com.zhixing.timetable
 import com.zhixing.timetable.network.GitHubRelease
 import com.zhixing.timetable.network.GitHubReleaseClient
 import com.zhixing.timetable.network.ReleaseComparison
+import com.zhixing.timetable.network.UpdateSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -143,6 +144,54 @@ class GitHubReleaseClientTest {
         assertEquals(
             "第一行\n\n第二行",
             GitHubReleaseClient.formatNotes("  第一行\r\n\r\n\r\n\r\n第二行  ")
+        )
+        assertEquals(
+            "更新内容\n• 新增 **功能**\n• 修复 `bug`".replace("**功能**", "功能").replace("`bug`", "bug"),
+            GitHubReleaseClient.formatNotes("## 更新内容\n- 新增 **功能**\n* 修复 `bug`")
+        )
+    }
+
+    @Test
+    fun parseReleasesJsonExtractsSignedApkAssetOverUnsignedOrSha() {
+        val raw = """
+            [
+              {
+                "tag_name": "v1.2.4",
+                "name": "v1.2.4",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-12-09T01:00:00Z",
+                "body": "## 本次更新\n- 支持云构建发版",
+                "html_url": "https://github.com/fungers/classdate-android/releases/tag/v1.2.4",
+                "assets": [
+                  {
+                    "name": "zhixing-timetable-v1.2.4.apk.sha256",
+                    "size": 96,
+                    "browser_download_url": "https://github.com/fungers/classdate-android/releases/download/v1.2.4/zhixing-timetable-v1.2.4.apk.sha256"
+                  },
+                  {
+                    "name": "app-release-unsigned.apk",
+                    "size": 7000000,
+                    "browser_download_url": "https://github.com/fungers/classdate-android/releases/download/v1.2.4/app-release-unsigned.apk"
+                  },
+                  {
+                    "name": "zhixing-timetable-v1.2.4.apk",
+                    "size": 7721000,
+                    "browser_download_url": "https://github.com/fungers/classdate-android/releases/download/v1.2.4/zhixing-timetable-v1.2.4.apk"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val releases = GitHubReleaseClient.parseReleasesJson(raw)
+        assertEquals(1, releases.size)
+        val item = releases[0]
+        assertEquals("zhixing-timetable-v1.2.4.apk", item.apkAssetName)
+        assertEquals(7721000L, item.apkSizeBytes)
+        assertEquals(
+            "https://github.com/fungers/classdate-android/releases/download/v1.2.4/zhixing-timetable-v1.2.4.apk",
+            item.apkDownloadUrl
         )
     }
 }

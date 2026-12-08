@@ -5,12 +5,12 @@
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF)
 ![Compose](https://img.shields.io/badge/Compose-Material%203-4285F4)
-![Version](https://img.shields.io/badge/version-1.2.3-blue)
+![Version](https://img.shields.io/badge/version-1.2.4-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 | 项目 | 信息 |
 | --- | --- |
-| 当前版本 | `1.2.3`（versionCode `121`） |
+| 当前版本 | `1.2.4`（versionCode `122`） |
 | 应用包名 | `com.zhixing.timetable` |
 | 系统要求 | Android 8.0（API 26）及以上 |
 | 编译配置 | `compileSdk 36` / `targetSdk 34` |
@@ -192,7 +192,27 @@ keyAlias=你的密钥别名
 keyPassword=你的密钥口令
 ```
 
-也可以通过环境变量 `XZD_STORE_PASSWORD`、`XZD_KEY_PASSWORD` 提供口令。
+也可以通过环境变量 `XZD_STORE_PASSWORD`、`XZD_KEY_PASSWORD` 提供口令（云构建还支持 `XZD_KEYSTORE_FILE` 与 `XZD_KEY_ALIAS`）。
+
+### GitHub Actions 云构建与发版
+
+仓库已内置自动发版工作流（`.github/workflows/release.yml`）：推送代码到 `main` 分支（或推送 `v*` 标签 / 在 Actions 页面手动运行）时，云端会自动运行 Release 单元测试、使用正式签名构建 APK、`apksigner` 验签、提取更新日志并发布到 GitHub Releases，随后自动把安装包与 `更新.txt` 同步上传到备用 OSS。
+
+配置仓库 **Settings → Secrets and variables → Actions** 后即可启用正式云签名打包：
+
+| Secret 名称 | 说明 |
+| --- | --- |
+| `XZD_KEYSTORE_BASE64` | 签名证书（如 `xfen.jks`）的 Base64 编码全文 |
+| `XZD_STORE_PASSWORD` | Keystore 密码 |
+| `XZD_KEY_ALIAS` | 密钥别名（留空默认 `xfen`） |
+| `XZD_KEY_PASSWORD` | 密钥密码 |
+| `OSS_ACCESS_KEY_ID` | 阿里云 OSS Access Key ID（用于自动同步备用安装包与更新清单） |
+| `OSS_ACCESS_KEY_SECRET` | 阿里云 OSS Access Key Secret |
+
+### 远程更新与日志展示
+
+- **远程更新主备双通道**：应用内「检查更新」与「设置 → 关于」优先请求 **GitHub Releases** 获取最新正式版与安装包；若 GitHub 暂不可达或未附带安装包，自动回退到原本的阿里云 **OSS 更新清单（备用更新源）**。
+- **更新日志规范**：每版说明可单独放在 `docs/releases/<版本号>.md` 或记录在 `docs/更新日志.md`（以 `# <版本号>` 开头），`release.yml` 发版时会自动截取对应内容写入 GitHub Release 说明并在应用内展示。
 
 ### 单元测试
 
@@ -226,6 +246,7 @@ keyPassword=你的密钥口令
 
 | 版本 | 主要内容 |
 | --- | --- |
+| 1.2.4 | 自动刷新改为早/中/晚三时段首次打开触发；远程更新与日志展示接入 GitHub Releases 主通道（失败自动回退 OSS）；推送 `main` 自动云端签名构建并发布 Release。 |
 | 1.2.3 | 移除非上课时间及凌晨 00:10 后台唤醒；每日课表与成绩自动刷新改为每天首次打开应用时触发，降低后台耗电。 |
 | 1.2.2 | 「设置-关于」改为独立页面，新增 GitHub 仓库入口与 Release 版本/发布时间/更新说明展示及当前版本对比。 |
 | 1.2.1 | 修复双流体云残留；新增默认关闭的自动检测更新开关；启用无混淆轻微瘦身。 |

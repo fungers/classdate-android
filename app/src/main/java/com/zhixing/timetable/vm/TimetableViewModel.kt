@@ -268,7 +268,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             _state.update { it.copy(updateChecking = true) }
             try {
                 val info = withContext(Dispatchers.IO) {
-                    UpdateChecker.fetch(BuildConfig.UPDATE_MANIFEST_URL)
+                    UpdateChecker.fetchWithFallback(BuildConfig.UPDATE_MANIFEST_URL)
                 }
                 if (UpdateChecker.isNewer(info.version, BuildConfig.VERSION_NAME)) {
                     _state.update {
@@ -294,6 +294,20 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
             }
+        }
+    }
+
+    /** 由「关于」页面等外部入口直接打开指定版本的更新确认弹窗 */
+    fun promptUpdate(info: UpdateInfo) {
+        if (_state.value.updateDownloading) {
+            _state.update { it.copy(updateDialogVisible = true) }
+            return
+        }
+        _state.update {
+            it.copy(
+                updateInfo = info,
+                updateDialogVisible = true
+            )
         }
     }
 

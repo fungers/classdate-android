@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import com.zhixing.timetable.AppPrefs
 import com.zhixing.timetable.BuildConfig
 import com.zhixing.timetable.ZhiXingApp
+import com.zhixing.timetable.network.UpdateInfo
 import com.zhixing.timetable.notification.ClassReminder
 import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.SectionTimes
@@ -120,6 +121,7 @@ fun SettingsScreen(
     onClearCache: () -> Unit,
     onAutoCheckUpdateChange: (Boolean) -> Unit = {},
     onCheckUpdate: () -> Unit,
+    onRequestUpdate: ((UpdateInfo) -> Unit)? = null,
     onLogout: () -> Unit,
     onBackProgress: (Float) -> Unit = {}
 ) {
@@ -201,7 +203,10 @@ fun SettingsScreen(
     }
 
     if (showAbout) {
-        AboutScreen(onBack = { showAbout = false })
+        AboutScreen(
+            onBack = { showAbout = false },
+            onRequestUpdate = onRequestUpdate
+        )
         return
     }
 

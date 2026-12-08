@@ -62,14 +62,20 @@ import com.zhixing.timetable.BuildConfig
 import com.zhixing.timetable.network.GitHubRelease
 import com.zhixing.timetable.network.GitHubReleaseClient
 import com.zhixing.timetable.network.ReleaseComparison
+import com.zhixing.timetable.network.UpdateChecker
+import com.zhixing.timetable.network.UpdateInfo
+import com.zhixing.timetable.network.UpdateSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 「设置 - 关于」二级页面：展示应用信息、GitHub 仓库入口与 GitHub Release 版本对比。
+ * 「设置 - 关于」二级页面：展示应用信息、GitHub 仓库入口、Release 更新日志（失败自动回退备用 OSS）。
  */
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(
+    onBack: () -> Unit,
+    onRequestUpdate: ((UpdateInfo) -> Unit)? = null
+) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
 
@@ -77,6 +83,8 @@ fun AboutScreen(onBack: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var releases by remember { mutableStateOf<List<GitHubRelease>>(emptyList()) }
+    var backupUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var backupFallbackReason by remember { mutableStateOf<String?>(null) }
     var expandedTag by remember { mutableStateOf<String?>(null) }
 
     BackHandler(onBack = onBack)
@@ -84,13 +92,29 @@ fun AboutScreen(onBack: () -> Unit) {
     LaunchedEffect(reloadToken) {
         loading = true
         errorMessage = null
-        val result = withContext(Dispatchers.IO) {
+        val primaryResult = withContext(Dispatchers.IO) {
             runCatching { GitHubReleaseClient.fetchReleases() }
         }
-        result.onSuccess { list ->
+        primaryResult.onSuccess { list ->
             releases = list
+            backupUpdate = null
+            backupFallbackReason = null
         }.onFailure { err ->
-            errorMessage = err.message?.takeIf { it.isNotBlank() } ?: "获取 GitHub Release 失败"
+            val primaryReason = err.message?.takeIf { it.isNotBlank() } ?: "获取 GitHub Release 失败"
+            if (releases.isEmpty() && BuildConfig.UPDATE_MANIFEST_URL.isNotBlank()) {
+                val backupResult = withContext(Dispatchers.IO) {
+                    runCatching { UpdateChecker.fetch(BuildConfig.UPDATE_MANIFEST_URL) }
+                }
+                backupResult.onSuccess { backup ->
+                    backupUpdate = backup
+                    backupFallbackReason = primaryReason
+                }.onFailure { backupErr ->
+                    val backupMsg = backupErr.message?.takeIf { it.isNotBlank() } ?: "获取备用源失败"
+                    errorMessage = "GitHub：$primaryReason\n备用 OSS：$backupMsg"
+                }
+            } else {
+                errorMessage = primaryReason
+            }
         }
         loading = false
     }
@@ -192,7 +216,7 @@ fun AboutScreen(onBack: () -> Unit) {
 
                     Spacer(Modifier.height(16.dp))
 
-                    // 3. GitHub Release 版本区
+                    // 3. 远程版本与更新日志（主通道 GitHub Release，失败回退备用 OSS）
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -201,7 +225,11 @@ fun AboutScreen(onBack: () -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "GitHub Release",
+                            text = if (backupUpdate != null && releases.isEmpty()) {
+                                "更新日志（备用更新源 · OSS）"
+                            } else {
+                                "更新日志（GitHub Release）"
+                            },
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = colors.onSurfaceVariant
@@ -219,7 +247,7 @@ fun AboutScreen(onBack: () -> Unit) {
                     }
 
                     when {
-                        loading && releases.isEmpty() -> {
+                        loading && releases.isEmpty() && backupUpdate == null -> {
                             AboutCard {
                                 Row(
                                     modifier = Modifier
@@ -234,7 +262,7 @@ fun AboutScreen(onBack: () -> Unit) {
                                     )
                                     Spacer(Modifier.width(10.dp))
                                     Text(
-                                        text = "正在获取 GitHub Release…",
+                                        text = "正在获取远程更新日志…",
                                         fontSize = 12.5.sp,
                                         color = colors.onSurfaceVariant
                                     )
@@ -242,7 +270,7 @@ fun AboutScreen(onBack: () -> Unit) {
                             }
                         }
 
-                        errorMessage != null && releases.isEmpty() -> {
+                        errorMessage != null && releases.isEmpty() && backupUpdate == null -> {
                             AboutCard {
                                 Column(
                                     modifier = Modifier
@@ -250,7 +278,7 @@ fun AboutScreen(onBack: () -> Unit) {
                                         .padding(16.dp)
                                 ) {
                                     Text(
-                                        text = errorMessage ?: "获取 GitHub Release 失败",
+                                        text = errorMessage ?: "获取远程更新日志失败",
                                         fontSize = 12.5.sp,
                                         lineHeight = 18.sp,
                                         color = colors.error
@@ -272,6 +300,22 @@ fun AboutScreen(onBack: () -> Unit) {
                                     }
                                 }
                             }
+                        }
+
+                        releases.isEmpty() && backupUpdate != null -> {
+                            val backup = backupUpdate!!
+                            if (!backupFallbackReason.isNullOrBlank()) {
+                                Text(
+                                    text = "GitHub 暂不可达，已自动切换至备用更新源（OSS）",
+                                    modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+                                    fontSize = 11.sp,
+                                    color = colors.primary
+                                )
+                            }
+                            BackupUpdateCard(
+                                info = backup,
+                                onRequestUpdate = onRequestUpdate
+                            )
                         }
 
                         releases.isEmpty() -> {
@@ -305,6 +349,7 @@ fun AboutScreen(onBack: () -> Unit) {
                             if (latest != null) {
                                 LatestReleaseCard(
                                     release = latest,
+                                    onRequestUpdate = onRequestUpdate,
                                     onOpenRelease = { openExternalUrl(context, latest.htmlUrl) }
                                 )
                             }
@@ -376,6 +421,7 @@ private fun AboutTopBar(onBack: () -> Unit) {
 @Composable
 private fun LatestReleaseCard(
     release: GitHubRelease,
+    onRequestUpdate: ((UpdateInfo) -> Unit)?,
     onOpenRelease: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -417,6 +463,12 @@ private fun LatestReleaseCard(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.onSurface
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    AboutBadge(
+                        text = "GitHub",
+                        containerColor = colors.surfaceVariant,
+                        contentColor = colors.onSurfaceVariant
                     )
                     if (release.isPrerelease) {
                         Spacer(Modifier.width(6.dp))
@@ -481,11 +533,140 @@ private fun LatestReleaseCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
+                if (comparison == ReleaseComparison.NEWER &&
+                    release.apkDownloadUrl.isNotBlank() &&
+                    onRequestUpdate != null
+                ) {
+                    TextButton(
+                        onClick = {
+                            onRequestUpdate(
+                                UpdateInfo(
+                                    version = release.version,
+                                    downloadUrl = release.apkDownloadUrl,
+                                    notes = GitHubReleaseClient.formatNotes(release.body),
+                                    source = UpdateSource.GITHUB_RELEASE,
+                                    publishedAt = GitHubReleaseClient.formatPublishedAt(release.publishedAt),
+                                    releasePageUrl = release.htmlUrl
+                                )
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text("立即下载更新", fontSize = 12.5.sp)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
                 TextButton(
                     onClick = onOpenRelease,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text("在 GitHub 查看此版本", fontSize = 12.5.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupUpdateCard(
+    info: UpdateInfo,
+    onRequestUpdate: ((UpdateInfo) -> Unit)?
+) {
+    val colors = MaterialTheme.colorScheme
+    val comparison = GitHubReleaseClient.compareWithCurrent(info.version, BuildConfig.VERSION_NAME)
+    val (badgeText, badgeBg, badgeFg, compareNote) = when (comparison) {
+        ReleaseComparison.NEWER -> Quadruple(
+            "发现新版本",
+            colors.primaryContainer,
+            colors.onPrimaryContainer,
+            "当前 v${BuildConfig.VERSION_NAME} → 最新 v${info.version}"
+        )
+        ReleaseComparison.CURRENT -> Quadruple(
+            "已是最新版本",
+            colors.secondaryContainer,
+            colors.onSecondaryContainer,
+            "与当前安装版本 v${BuildConfig.VERSION_NAME} 一致"
+        )
+        ReleaseComparison.OLDER -> Quadruple(
+            "当前版本较新",
+            colors.surfaceVariant,
+            colors.onSurfaceVariant,
+            "当前 v${BuildConfig.VERSION_NAME} 高于备用源 v${info.version}"
+        )
+    }
+
+    AboutCard {
+        Column(Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "v${info.version}",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    AboutBadge(
+                        text = "备用源 OSS",
+                        containerColor = colors.surfaceVariant,
+                        contentColor = colors.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                AboutBadge(
+                    text = badgeText,
+                    containerColor = badgeBg,
+                    contentColor = badgeFg
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = compareNote,
+                fontSize = 11.5.sp,
+                color = if (comparison == ReleaseComparison.NEWER) colors.primary else colors.onSurfaceVariant
+            )
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.7f), thickness = 0.8.dp)
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                text = "更新说明",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = info.notes.ifBlank { "暂无更新说明" },
+                fontSize = 12.sp,
+                lineHeight = 18.5.sp,
+                color = colors.onSurfaceVariant
+            )
+
+            if (comparison == ReleaseComparison.NEWER &&
+                info.downloadUrl.isNotBlank() &&
+                onRequestUpdate != null
+            ) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = { onRequestUpdate(info) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text("立即下载更新", fontSize = 12.5.sp)
+                    }
                 }
             }
         }

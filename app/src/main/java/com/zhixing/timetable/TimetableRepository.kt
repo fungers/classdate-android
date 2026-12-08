@@ -53,8 +53,9 @@ class TimetableRepository(
         val due = dailyDue || (allowStale && DailySyncPolicy.isDueOnOpen(now,
             prefs.dailySyncAttempt(owner), prefs.lastSyncFor(owner), prefs.lastAutoSyncAttempt(owner)))
         if (!due) return@withLock null
+        val slotKey = DailySyncPolicy.slotKey(now)
         withContext(Dispatchers.IO) {
-            if (dailyDue) prefs.markDailySyncAttempt(owner, DailySyncPolicy.dateKey(now))
+            if (dailyDue && slotKey != null) prefs.markDailySyncAttempt(owner, slotKey)
             prefs.markAutoSyncAttempt(owner, now)
         }
         syncLocked(owner, password, currentOnly = true, onCompleted = onCompleted, afterTimetable = afterTimetable)
