@@ -36,8 +36,8 @@ android {
         applicationId = "com.zhixing.timetable"
         minSdk = 26
         targetSdk = 34
-        versionCode = 124
-        versionName = "1.2.6"
+        versionCode = 125
+        versionName = "1.2.7"
         // 只保留中文资源，去掉依赖库自带的几十种外语翻译
         resourceConfigurations += listOf("zh", "zh-rCN")
         vectorDrawables {
