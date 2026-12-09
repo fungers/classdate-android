@@ -63,10 +63,12 @@ class ClassLiveService : Service() {
 
         if (!startForegroundSafely(session, silent, now)) {
             // 保留会话和独立闹钟；结束这个未能晋升前台的服务，避免系统超时杀进程。
+            noteStartResult(false)
             handler.removeCallbacks(tick)
             stopSelf()
             return START_NOT_STICKY
         }
+        noteStartResult(true)
         foregroundId = notifyId
         store.saveSignature(signature)
         ClassReminder.cancelStaleLiveNotifications(this, keepId = notifyId)
@@ -153,7 +155,28 @@ class ClassLiveService : Service() {
 
         @Volatile private var running: Boolean = false
 
+        /** 连续启动失败次数；成功一次清零 */
+        @Volatile private var startFailures: Int = 0
+
+        /** 退避期内不再尝试拉起服务，只靠闹钟补发通知 */
+        @Volatile private var nextStartAttemptAt: Long = 0L
+
         private const val EXTRA_SILENT = "extra_service_silent"
+
+        /** 现在是否允许再尝试拉起服务 */
+        fun canAttemptStart(now: Long = System.currentTimeMillis()): Boolean =
+            now >= nextStartAttemptAt
+
+        /** 记录一次启动结果：失败拉长下次尝试间隔，成功清零 */
+        fun noteStartResult(success: Boolean, now: Long = System.currentTimeMillis()) {
+            if (success) {
+                startFailures = 0
+                nextStartAttemptAt = 0L
+                return
+            }
+            startFailures += 1
+            nextStartAttemptAt = ServiceStartBackoff.nextAttemptAt(now, startFailures)
+        }
 
         /** 服务实例是否还活着；进程被杀后会自然回到 false */
         fun isRunning(): Boolean = running
@@ -173,13 +196,15 @@ class ClassLiveService : Service() {
             val ctx = context.applicationContext
             val intent = Intent(ctx, ClassLiveService::class.java)
                 .putExtra(EXTRA_SILENT, silent)
-            return runCatching {
+            val started = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     ctx.startForegroundService(intent)
                 } else {
                     ctx.startService(intent)
                 }
             }.onFailure { ReminderDiagnostics.record("service_start_failed", it) }.isSuccess
+            noteStartResult(started)
+            return started
         }
     }
 }

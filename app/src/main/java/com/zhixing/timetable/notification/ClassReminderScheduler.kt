@@ -60,26 +60,22 @@ object ClassReminderScheduler {
     /** 课后切换用的 requestCode 槽位，跟课前四个时刻错开 */
     private const val HANDOVER_SLOT = 5
 
-    @Synchronized
-    fun reschedule(context: Context, prefs: AppPrefs, courses: List<CourseEntity>, alertId: Int? = null) {
-        val am = context.getSystemService(AlarmManager::class.java) ?: return
-        cancelPending(context, am, prefs)
+    /** 一条待注册的闹钟：只算不注册，方便先落盘再注册 */
+    private data class PlannedAlarm(val requestCode: Int, val intent: Intent, val triggerAt: Long)
 
-        if (!prefs.reminderEnabled) {
-            cancelDailyRefresh(context, am)
-            stopLiveSession(context)
-            ReminderRecovery.cancel(context)
-            return
-        }
+    /** 一次重排算出来的全部闹钟与补救时刻 */
+    private class Plan(
+        val alarms: List<PlannedAlarm> = emptyList(),
+        val recoveryTimes: List<Long> = emptyList()
+    )
 
-        val semesterStart = prefs.semesterStart
-        if (semesterStart <= 0L || courses.isEmpty()) {
-            cancelDailyRefresh(context, am)
-            stopLiveSession(context)
-            ReminderRecovery.cancel(context)
-            return
-        }
-
+    /** 算出未来 [DAYS_AHEAD] 天要注册的全部闹钟，不碰 AlarmManager */
+    private fun buildPlan(
+        context: Context,
+        prefs: AppPrefs,
+        courses: List<CourseEntity>,
+        semesterStart: Long
+    ): Plan {
         val startDate = Instant.ofEpochMilli(semesterStart)
             .atZone(ZoneId.systemDefault())
             .toLocalDate()
@@ -90,6 +86,7 @@ object ClassReminderScheduler {
         val now = System.currentTimeMillis()
         val today = LocalDate.now()
         val codes = mutableSetOf<Int>()
+        val alarms = mutableListOf<PlannedAlarm>()
         val recoveryTimes = mutableListOf<Long>()
 
         for (offset in 0 until DAYS_AHEAD) {
@@ -133,14 +130,8 @@ object ClassReminderScheduler {
                         putExtra(EXTRA_LEAD_MINUTES, leadMinutes)
                         putExtra(EXTRA_SILENT, breakStart > 0L)
                     }
-                    val pending = PendingIntent.getBroadcast(
-                        context,
-                        requestCode,
-                        intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
                     recoveryTimes += triggerAt
-                    setAlarm(am, triggerAt, pending)
+                    alarms += PlannedAlarm(requestCode, intent, triggerAt)
                 }
 
                 // 课后衔接：下课那一刻把胶囊内容换成下一节；下一门已进入提前窗口才衔接。
@@ -170,14 +161,8 @@ object ClassReminderScheduler {
                                         putExtra(EXTRA_LEAD_MINUTES, leadMinutes)
                                         putExtra(EXTRA_SILENT, true)
                                     }
-                                val pending = PendingIntent.getBroadcast(
-                                    context,
-                                    requestCode,
-                                    intent,
-                                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                                )
                                 recoveryTimes += triggerAt
-                                setAlarm(am, triggerAt, pending)
+                                alarms += PlannedAlarm(requestCode, intent, triggerAt)
                             }
                         }
                     }
@@ -185,7 +170,48 @@ object ClassReminderScheduler {
             }
         }
 
-        prefs.pendingAlarmCodes = codes.joinToString(",")
+        return Plan(alarms, recoveryTimes)
+    }
+
+    @Synchronized
+    fun reschedule(context: Context, prefs: AppPrefs, courses: List<CourseEntity>, alertId: Int? = null) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val semesterStart = prefs.semesterStart
+        val enabled = prefs.reminderEnabled && semesterStart > 0L && courses.isNotEmpty()
+        val plan = if (enabled) buildPlan(context, prefs, courses, semesterStart) else Plan()
+
+        // 先取消上一批，再把这次要用的 code 一起清一遍：即使 pendingAlarmCodes 丢失、
+        // 或上次写回之前进程被杀，也不会留下再也取消不掉的旧闹钟。
+        cancelPending(context, am, prefs, plan.alarms.map { it.requestCode })
+        // 注册之前先落盘：注册中途被杀，下次重排依然能把这批闹钟取消掉。
+        prefs.pendingAlarmCodes = plan.alarms.joinToString(",") { it.requestCode.toString() }
+
+        if (!enabled) {
+            cancelDailyRefresh(context, am)
+            stopLiveSession(context)
+            ReminderRecovery.cancel(context)
+            return
+        }
+
+        plan.alarms.forEach { alarm ->
+            val pending = PendingIntent.getBroadcast(
+                context,
+                alarm.requestCode,
+                alarm.intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            setAlarm(am, alarm.triggerAt, pending)
+        }
+
+        val startDate = Instant.ofEpochMilli(semesterStart)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+        val sectionTimes = prefs.sectionTimes
+        val leadMinutes = prefs.reminderLeadMinutes
+        val now = System.currentTimeMillis()
+        val today = LocalDate.now()
+        val recoveryTimes = plan.recoveryTimes.toMutableList()
+
         val nextRefreshAt = nextClassRefreshAt(
             now = now,
             today = today,
@@ -458,10 +484,15 @@ object ClassReminderScheduler {
         pending.cancel()
     }
 
-    private fun cancelPending(context: Context, am: AlarmManager, prefs: AppPrefs) {
-        val codes = prefs.pendingAlarmCodes
+    private fun cancelPending(
+        context: Context,
+        am: AlarmManager,
+        prefs: AppPrefs,
+        extraCodes: List<Int> = emptyList()
+    ) {
+        val codes = (prefs.pendingAlarmCodes
             .split(",")
-            .mapNotNull { it.trim().toIntOrNull() }
+            .mapNotNull { it.trim().toIntOrNull() } + extraCodes).distinct()
         for (code in codes) {
             val intent = Intent(context, ClassReminderReceiver::class.java)
                 .setAction(ACTION_CLASS_REMINDER)

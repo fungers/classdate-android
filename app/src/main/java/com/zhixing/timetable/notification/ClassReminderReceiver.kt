@@ -70,8 +70,14 @@ class ClassReminderReceiver : BroadcastReceiver() {
                 ClassReminderScheduler.continueSession(context, session, now)
                 // 服务健康、通知也在：分钟检查由服务负责，闹钟只作备援。
                 if (ClassLiveService.isHealthy() && notificationExists(context, ClassReminder.LIVE_NOTIFICATION_ID)) return
-                // 服务被冻结或通知被清掉：服务还活着就补一条，没活着就让它重新发布
-                if (ClassLiveService.isRunning() || !ClassLiveService.start(context)) {
+                // 服务被冻结或通知被清掉：服务还活着就补一条，没活着就让它重新发布。
+                // 退避期内不再重试拉起服务（后台启动前台服务常被系统拦下，每分钟试一次纯属空转唤醒），
+                // 通知照常补发，提醒不会丢。
+                if (ClassLiveService.isRunning()) {
+                    repostCapsule(context, session, now)
+                } else if (!ClassLiveService.canAttemptStart(now)) {
+                    repostCapsule(context, session, now)
+                } else if (!ClassLiveService.start(context)) {
                     repostCapsule(context, session, now)
                 }
             }
