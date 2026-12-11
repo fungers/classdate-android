@@ -57,7 +57,7 @@ internal object ReminderRecovery {
                 .setOverrideDeadline(delay + 60_000L)
                 .setPersisted(true)
                 // 重试走指数退避，避免 reload 持续失败时反复重排这个持久任务
-                .setBackoffCriteria(JobInfo.BACKOFF_POLICY_EXPONENTIAL, 30_000L, TimeUnit.MILLISECONDS)
+                .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
                 .setExtras(PersistableBundle().apply { putLong("target", target) })
                 .build())
         }.onSuccess {
