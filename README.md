@@ -5,12 +5,12 @@
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF)
 ![Compose](https://img.shields.io/badge/Compose-Material%203-4285F4)
-![Version](https://img.shields.io/badge/version-1.2.7-blue)
+![Version](https://img.shields.io/badge/version-1.2.8-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 | 项目 | 信息 |
 | --- | --- |
-| 当前版本 | `1.2.7`（versionCode `125`） |
+| 当前版本 | `1.2.8`（versionCode `126`） |
 | 应用包名 | `com.zhixing.timetable` |
 | 系统要求 | Android 8.0（API 26）及以上 |
 | 编译配置 | `compileSdk 36` / `targetSdk 34` |
@@ -246,6 +246,7 @@ keyPassword=你的密钥口令
 
 | 版本 | 主要内容 |
 | --- | --- |
+| 1.2.8 | 修复教务强制改密识别、升级登录与同步真实报错提示（含未知拦截页原文），新增应用内直连「修改教务密码」页面及设置页入口。 |
 | 1.2.7 | 后台唤醒加固：服务启动失败与补救任务改为退避重试，闹钟注册前先落盘、取消时自愈，不再留下无法取消的闹钟。 |
 | 1.2.6 | 更新弹窗「稍后」旁新增「备用更新」按钮，支持一键改走 OSS 备用通道下载安装。 |
 | 1.2.5 | 全自动云构建发版与客户端双通道远程更新测试版。 |

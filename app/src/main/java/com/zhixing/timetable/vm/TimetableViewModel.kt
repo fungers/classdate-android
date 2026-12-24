@@ -8,6 +8,7 @@ import com.zhixing.timetable.SavedAccount
 import com.zhixing.timetable.SyncException
 import com.zhixing.timetable.ZhiXingApp
 import com.zhixing.timetable.data.CourseEntity
+import com.zhixing.timetable.network.JwglErrorCode
 import com.zhixing.timetable.network.TimetableFetchResult
 import com.zhixing.timetable.network.UpdateChecker
 import com.zhixing.timetable.notification.ClassReminder
@@ -70,6 +71,26 @@ data class NewCourseInput(
     val isEvent: Boolean = false
 )
 
+/** 跳转至修改教务密码页面时的上下文信息 */
+data class PasswordChangePrompt(
+    val studentId: String = "",
+    val studentName: String = "",
+    val oldPassword: String = "",
+    val reason: String = "",
+    val sfcyxmmkl: String = "1",
+    val minLength: Int = 8,
+    val maxLength: Int = 16,
+    val fromLogin: Boolean = false
+)
+
+/** 同步课表时被教务拦截的弹窗状态 */
+data class SyncBlockDialogState(
+    val title: String,
+    val message: String,
+    val code: JwglErrorCode,
+    val passwordPrompt: PasswordChangePrompt? = null
+)
+
 /** 课表页面的整体状态 */
 data class TimetableUiState(
     val courses: List<CourseItem> = emptyList(),
@@ -89,6 +110,15 @@ data class TimetableUiState(
     val themeMode: Int = 0,
     val message: String? = null,
     val loginError: String? = null,
+    val loginErrorCode: JwglErrorCode? = null,
+    val loginPasswordPrompt: PasswordChangePrompt? = null,
+    val syncBlockDialog: SyncBlockDialogState? = null,
+    // 应用内直连教务修改密码
+    val changePasswordVisible: Boolean = false,
+    val changePasswordPrompt: PasswordChangePrompt = PasswordChangePrompt(),
+    val changePasswordBusy: Boolean = false,
+    val changePasswordStage: String = "",
+    val changePasswordError: String? = null,
     // 多账号
     val savedAccounts: List<SavedAccount> = emptyList(),
     /** 当前展示课表的账号学号 */
@@ -402,6 +432,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 it.copy(
                     isRefreshing = true,
                     loginError = null,
+                    loginErrorCode = null,
+                    loginPasswordPrompt = null,
                     message = null,
                     loggingAccountId = username
                 )
@@ -417,6 +449,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                         passwordUpdateMode = false,
                         isRefreshing = false,
                         loggingAccountId = null,
+                        loginErrorCode = null,
+                        loginPasswordPrompt = null,
                         currentAccountId = username.trim(),
                         savedAccounts = prefs.accounts(),
                         message = if (updatingPassword) {
@@ -429,15 +463,38 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: SyncException) {
+                val prompt = if (e.code == JwglErrorCode.PASSWORD_CHANGE_REQUIRED) {
+                    val info = e.passwordReset
+                    PasswordChangePrompt(
+                        studentId = info?.username?.takeIf { it.isNotBlank() } ?: username.trim(),
+                        studentName = info?.studentName.orEmpty(),
+                        oldPassword = password,
+                        reason = info?.reason.orEmpty(),
+                        sfcyxmmkl = info?.sfcyxmmkl ?: "1",
+                        minLength = info?.minLength ?: 8,
+                        maxLength = info?.maxLength ?: 16,
+                        fromLogin = true
+                    )
+                } else {
+                    null
+                }
                 _state.update {
-                    it.copy(isRefreshing = false, loggingAccountId = null, loginError = e.message)
+                    it.copy(
+                        isRefreshing = false,
+                        loggingAccountId = null,
+                        loginError = e.message,
+                        loginErrorCode = e.code,
+                        loginPasswordPrompt = prompt
+                    )
                 }
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
                         isRefreshing = false,
                         loggingAccountId = null,
-                        loginError = "登录失败：${e.message ?: "未知错误"}"
+                        loginError = "登录失败：${e.message ?: "未知错误"}",
+                        loginErrorCode = null,
+                        loginPasswordPrompt = null
                     )
                 }
             } finally {
@@ -471,6 +528,10 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 updateRecords = app.updateLog.load(account.studentId),
                 selectedWeek = it.currentWeek.coerceIn(1, it.maxWeek),
                 loginError = null,
+                loginErrorCode = null,
+                loginPasswordPrompt = null,
+                syncBlockDialog = null,
+                changePasswordVisible = false,
                 message = "已切换到 ${account.name.ifBlank { account.studentId }}"
             )
         }
@@ -484,7 +545,13 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     /** 打开登录页添加第二个账号（不退出当前账号） */
     fun startAddAccount() {
         _state.update {
-            it.copy(addingAccount = true, passwordUpdateMode = false, loginError = null)
+            it.copy(
+                addingAccount = true,
+                passwordUpdateMode = false,
+                loginError = null,
+                loginErrorCode = null,
+                loginPasswordPrompt = null
+            )
         }
     }
 
@@ -495,13 +562,156 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         _state.update {
-            it.copy(addingAccount = true, passwordUpdateMode = true, loginError = null)
+            it.copy(
+                addingAccount = true,
+                passwordUpdateMode = true,
+                loginError = null,
+                loginErrorCode = null,
+                loginPasswordPrompt = null
+            )
         }
     }
 
     fun cancelAddAccount() {
         _state.update {
-            it.copy(addingAccount = false, passwordUpdateMode = false, loginError = null)
+            it.copy(
+                addingAccount = false,
+                passwordUpdateMode = false,
+                loginError = null,
+                loginErrorCode = null,
+                loginPasswordPrompt = null
+            )
+        }
+    }
+
+    fun dismissSyncBlockDialog() {
+        _state.update { it.copy(syncBlockDialog = null) }
+    }
+
+    /** 打开应用内「修改教务密码」页面，自动补全学号、姓名与本机保存的原密码 */
+    fun openChangePassword(prompt: PasswordChangePrompt? = null) {
+        val current = _state.value
+        val studentId = prompt?.studentId?.takeIf { it.isNotBlank() }
+            ?: current.studentNo.ifBlank { current.currentAccountId }
+        val studentName = prompt?.studentName?.takeIf { it.isNotBlank() }
+            ?: if (studentId.isNotBlank() && studentId == current.studentNo) current.studentName else ""
+        val oldPassword = prompt?.oldPassword?.takeIf { it.isNotBlank() }
+            ?: repo.savedPasswordFor(studentId)
+        val merged = (prompt ?: PasswordChangePrompt()).copy(
+            studentId = studentId,
+            studentName = studentName,
+            oldPassword = oldPassword
+        )
+        _state.update {
+            it.copy(
+                syncBlockDialog = null,
+                changePasswordVisible = true,
+                changePasswordPrompt = merged,
+                changePasswordBusy = false,
+                changePasswordStage = "",
+                changePasswordError = null
+            )
+        }
+    }
+
+    fun closeChangePassword() {
+        if (_state.value.changePasswordBusy) return
+        _state.update {
+            it.copy(
+                changePasswordVisible = false,
+                changePasswordError = null,
+                changePasswordStage = "",
+                changePasswordPrompt = PasswordChangePrompt()
+            )
+        }
+    }
+
+    fun clearChangePasswordError() {
+        _state.update { it.copy(changePasswordError = null) }
+    }
+
+    /** 提交直连教务改密并自动重新同步课表 */
+    fun submitChangePassword(studentId: String, oldPassword: String, newPassword: String) {
+        if (_state.value.changePasswordBusy || syncing) return
+        if (ServerWindow.isClosed()) {
+            _state.update { it.copy(changePasswordError = ServerWindow.CLOSED_MESSAGE) }
+            return
+        }
+        val account = studentId.trim()
+        syncing = true
+        syncJob = viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    changePasswordBusy = true,
+                    changePasswordStage = "正在验证教务账号…",
+                    changePasswordError = null
+                )
+            }
+            try {
+                val outcome = repo.changePasswordAndSync(account, oldPassword, newPassword) { stage ->
+                    val label = when (stage) {
+                        "login" -> "正在验证教务账号…"
+                        "submit" -> "正在提交新密码…"
+                        "sync" -> "密码已更新，正在同步课表…"
+                        else -> "正在处理…"
+                    }
+                    _state.update { it.copy(changePasswordStage = label) }
+                }
+                if (outcome.synced && outcome.fetchResult != null) {
+                    applySyncResult(outcome.fetchResult)
+                    accountId.value = account
+                    _state.update {
+                        it.copy(
+                            isLoggedIn = true,
+                            addingAccount = false,
+                            passwordUpdateMode = false,
+                            changePasswordVisible = false,
+                            changePasswordBusy = false,
+                            changePasswordStage = "",
+                            changePasswordError = null,
+                            changePasswordPrompt = PasswordChangePrompt(),
+                            loginError = null,
+                            loginErrorCode = null,
+                            loginPasswordPrompt = null,
+                            currentAccountId = account,
+                            savedAccounts = prefs.accounts(),
+                            message = outcome.message
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            changePasswordVisible = false,
+                            changePasswordBusy = false,
+                            changePasswordStage = "",
+                            changePasswordError = null,
+                            changePasswordPrompt = PasswordChangePrompt(),
+                            savedAccounts = prefs.accounts(),
+                            message = outcome.message
+                        )
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: SyncException) {
+                _state.update {
+                    it.copy(
+                        changePasswordBusy = false,
+                        changePasswordStage = "",
+                        changePasswordError = e.message
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        changePasswordBusy = false,
+                        changePasswordStage = "",
+                        changePasswordError = e.message ?: "修改密码失败，请稍后再试"
+                    )
+                }
+            } finally {
+                syncing = false
+            }
         }
     }
 
@@ -547,8 +757,58 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
             } catch (e: SyncException) {
-                _state.update {
-                    it.copy(isRefreshing = false, message = if (silent) null else e.message)
+                if (silent) {
+                    _state.update { it.copy(isRefreshing = false) }
+                } else {
+                    val dialog = when (e.code) {
+                        JwglErrorCode.PASSWORD_CHANGE_REQUIRED -> {
+                            val info = e.passwordReset
+                            val sid = info?.username?.takeIf { it.isNotBlank() } ?: prefs.username.trim()
+                            val content = if (!info?.reason.isNullOrBlank()) {
+                                "${info!!.reason}\n\n你可以直接在应用内修改教务密码，改完后会自动同步最新课表。"
+                            } else {
+                                "${e.message}\n\n你可以直接在应用内修改教务密码，改完后会自动同步最新课表。"
+                            }
+                            SyncBlockDialogState(
+                                title = "教务密码需要更新",
+                                message = content,
+                                code = e.code,
+                                passwordPrompt = PasswordChangePrompt(
+                                    studentId = sid,
+                                    studentName = info?.studentName?.takeIf { it.isNotBlank() } ?: prefs.studentName,
+                                    oldPassword = repo.savedPasswordFor(sid),
+                                    reason = info?.reason.orEmpty(),
+                                    sfcyxmmkl = info?.sfcyxmmkl ?: "1",
+                                    minLength = info?.minLength ?: 8,
+                                    maxLength = info?.maxLength ?: 16,
+                                    fromLogin = false
+                                )
+                            )
+                        }
+                        JwglErrorCode.EVALUATION_REQUIRED -> SyncBlockDialogState(
+                            title = "需先完成教务评教",
+                            message = e.message ?: "请先打开教务网页完成评教并提交后再试",
+                            code = e.code
+                        )
+                        JwglErrorCode.ACCOUNT_ACTION_REQUIRED -> SyncBlockDialogState(
+                            title = "需先处理教务提示",
+                            message = e.message ?: "请先打开教务网页按提示处理后再试",
+                            code = e.code
+                        )
+                        JwglErrorCode.JWGL_BLOCKED -> SyncBlockDialogState(
+                            title = "教务访问受限",
+                            message = e.message ?: "请先打开教务网页确认账号状态后再试",
+                            code = e.code
+                        )
+                        else -> null
+                    }
+                    _state.update {
+                        it.copy(
+                            isRefreshing = false,
+                            syncBlockDialog = dialog ?: it.syncBlockDialog,
+                            message = if (dialog == null) e.message else null
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 _state.update {
@@ -765,6 +1025,11 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 className = "",
                 semesterName = "",
                 loginError = null,
+                loginErrorCode = null,
+                loginPasswordPrompt = null,
+                syncBlockDialog = null,
+                changePasswordVisible = false,
+                changePasswordPrompt = PasswordChangePrompt(),
                 message = null,
                 loggingAccountId = null,
                 savedAccounts = prefs.accounts()
@@ -870,7 +1135,9 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun clearLoginError() {
-        _state.update { it.copy(loginError = null) }
+        _state.update {
+            it.copy(loginError = null, loginErrorCode = null, loginPasswordPrompt = null)
+        }
     }
 
     private fun CourseEntity.toItem(): CourseItem = CourseItem(

@@ -118,6 +118,7 @@ fun SettingsScreen(
     onClearXgxtAccount: () -> Unit,
     onTestNotification: () -> Unit,
     onUpdatePassword: () -> Unit,
+    onChangePassword: () -> Unit = {},
     onClearCache: () -> Unit,
     onAutoCheckUpdateChange: (Boolean) -> Unit = {},
     onCheckUpdate: () -> Unit,
@@ -369,6 +370,12 @@ fun SettingsScreen(
 
                     SectionLabel("账号")
                     SettingsCard {
+                        NavRow(
+                            title = "修改教务密码",
+                            subtitle = "直连教务修改并同步新密码",
+                            onClick = onChangePassword,
+                            showDivider = true
+                        )
                         NavRow(
                             title = "更新教务密码",
                             subtitle = state.studentNo.ifBlank { "未登录" },

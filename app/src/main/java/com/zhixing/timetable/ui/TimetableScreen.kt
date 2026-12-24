@@ -112,6 +112,7 @@ import androidx.compose.ui.unit.sp
 import com.zhixing.timetable.BuildConfig
 import com.zhixing.timetable.R
 import com.zhixing.timetable.SavedAccount
+import com.zhixing.timetable.network.JwglErrorCode
 import com.zhixing.timetable.network.UpdateInfo
 import com.zhixing.timetable.network.UpdateSource
 import com.zhixing.timetable.util.CourseSlot
@@ -120,6 +121,7 @@ import com.zhixing.timetable.util.SectionTime
 import com.zhixing.timetable.util.WeekUtils
 import com.zhixing.timetable.vm.CourseItem
 import com.zhixing.timetable.vm.NewCourseInput
+import com.zhixing.timetable.vm.PasswordChangePrompt
 import com.zhixing.timetable.vm.TimetableUiState
 import java.time.Instant
 import java.time.LocalDate
@@ -142,6 +144,8 @@ fun TimetableScreen(
     onSwitchAccount: (SavedAccount) -> Unit,
     onAddAccount: () -> Unit,
     onUpdatePassword: () -> Unit,
+    onOpenChangePassword: (PasswordChangePrompt?) -> Unit = {},
+    onDismissSyncBlockDialog: () -> Unit = {},
     onSetSemesterStart: (LocalDate) -> Unit,
     onClearCache: () -> Unit,
     onLogout: () -> Unit,
@@ -381,6 +385,9 @@ fun TimetableScreen(
                     onUpdatePassword = {
                         closeSettings(afterClose = onUpdatePassword)
                     },
+                    onChangePassword = {
+                        closeSettings(afterClose = { onOpenChangePassword(null) })
+                    },
                     onClearCache = onClearCache,
                     onAutoCheckUpdateChange = onAutoCheckUpdateChange,
                     onCheckUpdate = onCheckUpdate,
@@ -392,7 +399,14 @@ fun TimetableScreen(
 
         SlidePage(visible = showGrades, onClose = { showGrades = false }) {
             key(state.currentAccountId) {
-                GradesRoute(ownerId = state.currentAccountId, onBack = { showGrades = false })
+                GradesRoute(
+                    ownerId = state.currentAccountId,
+                    onBack = { showGrades = false },
+                    onOpenChangePassword = { prompt ->
+                        showGrades = false
+                        onOpenChangePassword(prompt)
+                    }
+                )
             }
         }
 
@@ -470,6 +484,39 @@ fun TimetableScreen(
                 onSubmit = onAddCourse
             )
         }
+    }
+
+    // 教务拦截弹窗（强制改密直达应用内改密页，其他拦截引导打开教务网页）
+    state.syncBlockDialog?.let { dialog ->
+        val ctx = LocalContext.current
+        AlertDialog(
+            onDismissRequest = onDismissSyncBlockDialog,
+            title = { Text(dialog.title, fontWeight = FontWeight.SemiBold) },
+            text = { Text(dialog.message, fontSize = 14.sp, lineHeight = 20.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (dialog.code == JwglErrorCode.PASSWORD_CHANGE_REQUIRED) {
+                        onOpenChangePassword(dialog.passwordPrompt)
+                    } else {
+                        onDismissSyncBlockDialog()
+                        openJwglWeb(ctx)
+                    }
+                }) {
+                    Text(
+                        if (dialog.code == JwglErrorCode.PASSWORD_CHANGE_REQUIRED) "去修改密码"
+                        else "打开教务网页"
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissSyncBlockDialog) {
+                    Text(
+                        if (dialog.code == JwglErrorCode.PASSWORD_CHANGE_REQUIRED) "稍后"
+                        else "知道了"
+                    )
+                }
+            }
+        )
     }
 
     // 发现新版本弹窗（下载中也复用同一个弹窗显示进度）

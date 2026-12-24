@@ -45,8 +45,11 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import com.zhixing.timetable.network.GradeItem
+import com.zhixing.timetable.network.JwglErrorCode
 import com.zhixing.timetable.network.JwglException
 import com.zhixing.timetable.network.JwglxtClient
+import com.zhixing.timetable.network.PasswordResetInfo
+import com.zhixing.timetable.vm.PasswordChangePrompt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,8 +60,13 @@ import java.net.SocketTimeoutException
 
 /** 优先读取当前账号本地快照；首次查询或手动刷新才访问教务。 */
 @Composable
-internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
-    val app = LocalContext.current.applicationContext as ZhiXingApp
+internal fun GradesRoute(
+    ownerId: String,
+    onBack: () -> Unit,
+    onOpenChangePassword: (PasswordChangePrompt) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as ZhiXingApp
     val scope = rememberCoroutineScope()
     var grades by remember(ownerId) { mutableStateOf<List<GradeItem>>(emptyList()) }
     var savedAt by remember(ownerId) { mutableStateOf(0L) }
@@ -66,11 +74,15 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
     var coursesLoaded by remember(ownerId) { mutableStateOf(false) }
     var loading by remember(ownerId) { mutableStateOf(true) }
     var error by remember(ownerId) { mutableStateOf<String?>(null) }
+    var errorCode by remember(ownerId) { mutableStateOf<JwglErrorCode?>(null) }
+    var pwdReset by remember(ownerId) { mutableStateOf<PasswordResetInfo?>(null) }
     var job by remember(ownerId) { mutableStateOf<Job?>(null) }
 
     fun refresh() {
         if (ServerWindow.isClosed()) {
             error = ServerWindow.CLOSED_MESSAGE
+            errorCode = null
+            pwdReset = null
             loading = false
             return
         }
@@ -78,6 +90,8 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
         job = scope.launch {
             loading = true
             error = null
+            errorCode = null
+            pwdReset = null
             val client = JwglxtClient()
             try {
                 val username = app.prefs.username.trim()
@@ -102,7 +116,10 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val jwgl = e as? JwglException
                 error = com.zhixing.timetable.network.JwglErrors.message(e)
+                errorCode = jwgl?.code
+                pwdReset = jwgl?.passwordReset
             } finally {
                 client.clearSession()
                 loading = false
@@ -125,7 +142,32 @@ internal fun GradesRoute(ownerId: String, onBack: () -> Unit) {
             loading = false
         } else refresh()
     }
-    GradesScreen(grades, loading, error, onBack, ::refresh, savedAt, currentYear, coursesLoaded)
+    val actionLabel = when (errorCode) {
+        JwglErrorCode.PASSWORD_CHANGE_REQUIRED -> "去修改密码"
+        JwglErrorCode.EVALUATION_REQUIRED,
+        JwglErrorCode.ACCOUNT_ACTION_REQUIRED,
+        JwglErrorCode.JWGL_BLOCKED -> "打开教务网页"
+        else -> "重试"
+    }
+    val onErrorAction: () -> Unit = {
+        when (errorCode) {
+            JwglErrorCode.PASSWORD_CHANGE_REQUIRED -> onOpenChangePassword(
+                PasswordChangePrompt(
+                    studentId = pwdReset?.username?.takeIf { it.isNotBlank() } ?: ownerId,
+                    studentName = pwdReset?.studentName.orEmpty(),
+                    reason = pwdReset?.reason.orEmpty(),
+                    sfcyxmmkl = pwdReset?.sfcyxmmkl ?: "1",
+                    minLength = pwdReset?.minLength ?: 8,
+                    maxLength = pwdReset?.maxLength ?: 16
+                )
+            )
+            JwglErrorCode.EVALUATION_REQUIRED,
+            JwglErrorCode.ACCOUNT_ACTION_REQUIRED,
+            JwglErrorCode.JWGL_BLOCKED -> openJwglWeb(context)
+            else -> refresh()
+        }
+    }
+    GradesScreen(grades, loading, error, onBack, ::refresh, savedAt, currentYear, coursesLoaded, actionLabel, onErrorAction)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -138,7 +180,9 @@ internal fun GradesScreen(
     onRefresh: () -> Unit,
     savedAtMillis: Long = 0L,
     currentYear: String = GradeOverviewParser.currentAcademicYear(),
-    coursesLoaded: Boolean = true
+    coursesLoaded: Boolean = true,
+    errorActionLabel: String = "重试",
+    onErrorAction: () -> Unit = onRefresh
 ) {
     BackHandler(onBack = onBack)
     val colors = MaterialTheme.colorScheme
@@ -233,7 +277,7 @@ internal fun GradesScreen(
                 Surface(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp), color = colors.errorContainer) {
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(error, Modifier.weight(1f), fontSize = 12.sp, lineHeight = 18.sp, color = colors.onErrorContainer)
-                        TextButton(onClick = onRefresh, enabled = !loading) { Text("重试") }
+                        TextButton(onClick = onErrorAction, enabled = !loading) { Text(errorActionLabel) }
                     }
                 }
             }

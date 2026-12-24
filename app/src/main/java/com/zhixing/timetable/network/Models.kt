@@ -25,5 +25,46 @@ data class TimetableFetchResult(
     val semesterName: String = ""
 )
 
-/** 教务交互过程中的业务异常（账号密码错误、会话失效等） */
-class JwglException(message: String) : Exception(message)
+/** 教务交互错误类型 */
+enum class JwglErrorCode {
+    GENERAL,
+    BAD_CREDENTIAL,
+    PASSWORD_CHANGE_REQUIRED,
+    EVALUATION_REQUIRED,
+    ACCOUNT_ACTION_REQUIRED,
+    JWGL_BLOCKED,
+    SESSION_EXPIRED,
+    CHANGE_PWD_INVALID,
+    CHANGE_PWD_FAILED,
+    HTTP,
+    SERVER_RESPONSE,
+    NETWORK,
+    TIMEOUT
+}
+
+/** 教务强制改密 / 改密页解析出的上下文与密码规则 */
+data class PasswordResetInfo(
+    val reason: String = "",
+    val studentName: String = "",
+    val username: String = "",
+    val action: String = "/jwglxt/xtgl/mmgl_xgRsaMm.html",
+    val mmsfjm: String = "1",
+    val sfcyxmmkl: String = "1",
+    val minLength: Int = 8,
+    val maxLength: Int = 16,
+    val referer: String = "${JwglxtClient.DEFAULT_BASE_URL}/xtgl/index_initMenu.html"
+)
+
+/** 教务改密请求结果 */
+data class PasswordChangeResult(
+    val ok: Boolean,
+    val message: String,
+    val studentName: String = ""
+)
+
+/** 教务交互过程中的业务异常（账号密码错误、会话失效、强制改密等） */
+class JwglException(
+    message: String,
+    val code: JwglErrorCode = JwglErrorCode.GENERAL,
+    val passwordReset: PasswordResetInfo? = null
+) : Exception(message)

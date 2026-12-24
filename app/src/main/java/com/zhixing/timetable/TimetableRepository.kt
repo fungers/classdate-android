@@ -2,8 +2,12 @@ package com.zhixing.timetable
 
 import com.zhixing.timetable.data.CourseDao
 import com.zhixing.timetable.data.CourseEntity
+import com.zhixing.timetable.network.JwglErrorCode
+import com.zhixing.timetable.network.JwglErrors
 import com.zhixing.timetable.network.JwglException
 import com.zhixing.timetable.network.JwglxtClient
+import com.zhixing.timetable.network.PasswordPolicy
+import com.zhixing.timetable.network.PasswordResetInfo
 import com.zhixing.timetable.network.TimetableFetchResult
 import com.zhixing.timetable.util.WeekUtils
 import kotlinx.coroutines.CancellationException
@@ -15,13 +19,23 @@ import com.zhixing.timetable.sync.DailySyncPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.time.ZoneId
 
 /** 同步过程中的可读异常 */
-class SyncException(message: String) : Exception(message)
+class SyncException(
+    message: String,
+    val code: JwglErrorCode = JwglErrorCode.GENERAL,
+    val passwordReset: PasswordResetInfo? = null
+) : Exception(message)
+
+/** 应用内直连教务改密并自动同步课表的结果 */
+data class PasswordChangeSyncOutcome(
+    val changed: Boolean,
+    val synced: Boolean,
+    val message: String,
+    val fetchResult: TimetableFetchResult? = null,
+    val syncError: String? = null
+)
 
 /**
  * 课表仓库：负责「登录 → 抓课表 → 写数据库 → 记住账号」这一整套流程，
@@ -72,6 +86,73 @@ class TimetableRepository(
 
     fun hasCredentials(): Boolean = prefs.hasCredentials()
 
+    fun savedPasswordFor(studentId: String): String {
+        val id = studentId.trim()
+        if (id.isEmpty()) return ""
+        if (prefs.username.trim() == id && prefs.password.isNotBlank()) return prefs.password
+        return prefs.findAccount(id)?.password.orEmpty()
+    }
+
+    /** 直连教务修改密码，成功后立即更新本机密码并自动重新同步课表。 */
+    suspend fun changePasswordAndSync(
+        username: String,
+        oldPassword: String,
+        newPassword: String,
+        onStage: (String) -> Unit = {}
+    ): PasswordChangeSyncOutcome = syncMutex.withLock {
+        val account = PasswordPolicy.normalizeStudentId(username).ifBlank { username.trim() }
+        val oldPwd = PasswordPolicy.normalizePassword(oldPassword)
+        val newPwd = PasswordPolicy.normalizePassword(newPassword)
+        if (account.isBlank()) throw SyncException("请输入学号")
+        if (oldPwd.isBlank()) throw SyncException("请输入原密码")
+        if (newPwd.isBlank()) throw SyncException("请输入新密码")
+
+        try {
+            withContext(Dispatchers.IO) {
+                try {
+                    client.changePassword(account, oldPwd, newPwd, onStage)
+                } finally {
+                    client.clearSession()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw JwglErrors.toSyncException(e)
+        }
+
+        // 改密成功后立刻持久化新密码，避免后续同步失败丢失新凭证
+        withContext(Dispatchers.Main.immediate) {
+            if (prefs.username.trim() == account) {
+                prefs.password = newPwd
+            }
+            prefs.findAccount(account)?.let { saved ->
+                prefs.saveAccount(saved.copy(password = newPwd, lastUsed = System.currentTimeMillis()))
+            }
+        }
+
+        onStage("sync")
+        try {
+            val fetched = syncLocked(account, newPwd)
+            PasswordChangeSyncOutcome(
+                changed = true,
+                synced = true,
+                message = "密码已更新，课表已同步",
+                fetchResult = fetched
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val reason = JwglErrors.message(e)
+            PasswordChangeSyncOutcome(
+                changed = true,
+                synced = false,
+                message = "教务密码已修改成功并更新本机密码，但自动同步课表未完成：$reason",
+                syncError = reason
+            )
+        }
+    }
+
     /**
      * 登录并同步课表。成功返回抓取结果，失败抛出 [SyncException]。
      */
@@ -108,7 +189,7 @@ class TimetableRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw SyncException(com.zhixing.timetable.network.JwglErrors.message(e))
+            throw JwglErrors.toSyncException(e)
         }
 
         if (result.courses.isEmpty()) {

@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -46,7 +47,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Surface
 import com.zhixing.timetable.SavedAccount
+import com.zhixing.timetable.network.JwglErrorCode
+import com.zhixing.timetable.vm.PasswordChangePrompt
 import com.zhixing.timetable.vm.TimetableUiState
 
 /**
@@ -59,8 +63,10 @@ fun LoginScreen(
     onQuickLogin: (SavedAccount) -> Unit,
     onRemoveAccount: (String) -> Unit,
     onClearError: () -> Unit,
+    onOpenChangePassword: (PasswordChangePrompt) -> Unit = {},
     onCancel: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val passwordUpdateMode = state.passwordUpdateMode
     var username by rememberSaveable(passwordUpdateMode, state.studentNo) {
         mutableStateOf(if (passwordUpdateMode) state.studentNo else "")
@@ -213,14 +219,15 @@ fun LoginScreen(
 
                 // 快捷登录失败时表单是收起的，错误得在首页也给出来
                 if (!formVisible && !state.loginError.isNullOrBlank()) {
-                    Text(
-                        text = state.loginError,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp)
+                    Spacer(Modifier.height(6.dp))
+                    LoginErrorCard(
+                        message = state.loginError,
+                        code = state.loginErrorCode,
+                        passwordPrompt = state.loginPasswordPrompt,
+                        fallbackStudentId = username.trim(),
+                        fallbackPassword = password,
+                        onOpenChangePassword = onOpenChangePassword,
+                        onOpenJwWeb = { openJwglWeb(context) }
                     )
                 }
             }
@@ -311,25 +318,16 @@ fun LoginScreen(
                         )
 
                         if (!state.loginError.isNullOrBlank()) {
-                            Spacer(Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Start,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(5.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.error)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = state.loginError,
-                                    color = colors.error,
-                                    fontSize = 12.sp
-                                )
-                            }
+                            Spacer(Modifier.height(12.dp))
+                            LoginErrorCard(
+                                message = state.loginError,
+                                code = state.loginErrorCode,
+                                passwordPrompt = state.loginPasswordPrompt,
+                                fallbackStudentId = username.trim(),
+                                fallbackPassword = password,
+                                onOpenChangePassword = onOpenChangePassword,
+                                onOpenJwWeb = { openJwglWeb(context) }
+                            )
                         }
 
                         Spacer(Modifier.height(20.dp))
@@ -386,6 +384,106 @@ fun LoginScreen(
                 color = colors.onSurfaceVariant.copy(alpha = 0.7f)
             )
             Spacer(Modifier.height(40.dp))
+        }
+    }
+}
+
+/** 登录失败分色提示卡片：强制改密时突出显示真实原因与直达「去修改密码」按钮 */
+@Composable
+private fun LoginErrorCard(
+    message: String,
+    code: JwglErrorCode?,
+    passwordPrompt: PasswordChangePrompt?,
+    fallbackStudentId: String,
+    fallbackPassword: String,
+    onOpenChangePassword: (PasswordChangePrompt) -> Unit,
+    onOpenJwWeb: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val dark = LocalIsDarkTheme.current
+    val isPasswordChange = code == JwglErrorCode.PASSWORD_CHANGE_REQUIRED
+    val isWebAction = code in setOf(
+        JwglErrorCode.EVALUATION_REQUIRED,
+        JwglErrorCode.ACCOUNT_ACTION_REQUIRED,
+        JwglErrorCode.JWGL_BLOCKED
+    )
+    val isWarn = isPasswordChange || isWebAction ||
+        code == JwglErrorCode.TIMEOUT || code == JwglErrorCode.NETWORK ||
+        code == JwglErrorCode.HTTP || code == JwglErrorCode.SERVER_RESPONSE
+
+    val containerColor = if (isWarn) {
+        if (dark) androidx.compose.ui.graphics.Color(0xFF2E2718) else androidx.compose.ui.graphics.Color(0xFFFFF6E8)
+    } else {
+        colors.errorContainer
+    }
+    val accentColor = if (isWarn) {
+        if (dark) androidx.compose.ui.graphics.Color(0xFFE3C58E) else androidx.compose.ui.graphics.Color(0xFF8A5A16)
+    } else {
+        colors.error
+    }
+    val title = when (code) {
+        JwglErrorCode.PASSWORD_CHANGE_REQUIRED -> "教务密码需要更新"
+        JwglErrorCode.EVALUATION_REQUIRED -> "需先完成教务评教"
+        JwglErrorCode.ACCOUNT_ACTION_REQUIRED -> "需先处理教务提示"
+        JwglErrorCode.JWGL_BLOCKED -> "教务访问受限"
+        JwglErrorCode.BAD_CREDENTIAL -> "账号或密码有误"
+        JwglErrorCode.HTTP, JwglErrorCode.SERVER_RESPONSE -> "教务服务返回异常"
+        JwglErrorCode.TIMEOUT, JwglErrorCode.NETWORK -> "网络连接异常"
+        else -> "登录提示"
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = title,
+                    color = accentColor,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = message,
+                color = colors.onSurface,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp
+            )
+            if (isPasswordChange || isWebAction) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isPasswordChange) {
+                        Button(
+                            onClick = {
+                                val prompt = passwordPrompt ?: PasswordChangePrompt(
+                                    studentId = fallbackStudentId,
+                                    oldPassword = fallbackPassword,
+                                    fromLogin = true
+                                )
+                                onOpenChangePassword(prompt)
+                            },
+                            shape = RoundedCornerShape(99.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.primary)
+                        ) {
+                            Text("去修改密码", fontSize = 12.sp)
+                        }
+                    }
+                    TextButton(onClick = onOpenJwWeb) {
+                        Text("打开教务网页", fontSize = 12.sp, color = accentColor)
+                    }
+                }
+            }
         }
     }
 }

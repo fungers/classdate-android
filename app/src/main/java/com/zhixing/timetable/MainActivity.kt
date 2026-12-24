@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -22,8 +23,10 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.zhixing.timetable.ui.AccountNavigation
+import com.zhixing.timetable.ui.ChangePasswordScreen
 import com.zhixing.timetable.ui.LocalIsDarkTheme
 import com.zhixing.timetable.ui.LoginScreen
+import com.zhixing.timetable.ui.SlidePage
 import com.zhixing.timetable.ui.TimetableScreen
 import com.zhixing.timetable.ui.ZhiXingTheme
 import com.zhixing.timetable.vm.TimetableViewModel
@@ -76,6 +79,7 @@ class MainActivity : ComponentActivity() {
                             fontScale = base.fontScale * state.fontScale
                         )
                     ) {
+                    Box(Modifier.fillMaxSize()) {
                     AccountNavigation(
                         isLoggedIn = state.isLoggedIn,
                         addingAccount = state.addingAccount,
@@ -89,6 +93,8 @@ class MainActivity : ComponentActivity() {
                             onSwitchAccount = viewModel::switchAccount,
                             onAddAccount = viewModel::startAddAccount,
                             onUpdatePassword = viewModel::startPasswordUpdate,
+                            onOpenChangePassword = viewModel::openChangePassword,
+                            onDismissSyncBlockDialog = viewModel::dismissSyncBlockDialog,
                             onSetSemesterStart = viewModel::setSemesterStart,
                             onClearCache = viewModel::clearCache,
                             onLogout = viewModel::logout,
@@ -122,9 +128,23 @@ class MainActivity : ComponentActivity() {
                             onQuickLogin = viewModel::switchAccount,
                             onRemoveAccount = viewModel::removeAccount,
                             onClearError = viewModel::clearLoginError,
+                            onOpenChangePassword = viewModel::openChangePassword,
                             onCancel = if (state.isLoggedIn) viewModel::cancelAddAccount else null
                         )
                     })
+
+                    SlidePage(
+                        visible = state.changePasswordVisible,
+                        onClose = viewModel::closeChangePassword
+                    ) {
+                        ChangePasswordScreen(
+                            state = state,
+                            onBack = viewModel::closeChangePassword,
+                            onSubmit = viewModel::submitChangePassword,
+                            onClearError = viewModel::clearChangePasswordError
+                        )
+                    }
+                    }
                     }
                 }
             }
